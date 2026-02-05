@@ -1,0 +1,16 @@
+if loadfont /boot/grub/font.pf2 ; then
+	set gfxmode=auto
+	insmod efi_gop
+	insmod efi_uga
+	insmod gfxterm
+	terminal_output gfxterm
+fi
+insmod png
+background_image -m stretch splash.png
+
+set menu_color_normal=white/black
+set menu_color_highlight=black/light-gray
+
+set timeout=60
+
+set tftpmxfrsize=16384

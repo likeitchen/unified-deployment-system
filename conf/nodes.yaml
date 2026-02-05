@@ -1,0 +1,121 @@
+nodes:
+  - mac: "hongruichuangxin"
+    hostname: "XJ-DC2-R4090-061"
+    os:
+      version: "ubuntu22044"
+      iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
+      # type: 安装模式，严格匹配 "minimal" 或 "server"
+      type: "server"
+      filesystem: "xfs"  # xfs or ext4
+      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      root_password: "f##R&H&Ac$U14EZG"
+      chpasswd_style: "users"
+    network:
+      installer_iface: "ens81f1np1"
+      ethernets:
+        ens17f0: {}
+        ens20f0: {}
+        ens17f1: {}
+        ens20f1: {}
+      bond0:
+        enabled: true
+        ip: "10.2.22.242"
+        netmask: "255.255.255.192" # /26
+        gateway: "10.2.22.254"
+        interfaces: ["ens17f0", "ens20f0"]
+        nameservers: ["223.5.5.5", "223.6.6.6"]
+      bond1:
+        enabled: false
+        ip: "10.2.21.5"
+        netmask: "255.255.255.192"
+        interfaces: ["ens17f1", "ens20f1"]
+        # 自定义静态路由列表
+        routes:
+          - to: "10.2.21.128/26"
+            via: "10.2.21.62"
+          - to: "10.2.21.64/26"
+            via: "10.2.21.62"
+    gpu:
+      nvidia_version: "575"
+      cuda_version: "12.9"
+      nvlink: false
+  - mac: "68:91:D0:70:17:97"
+    hostname: "XJ-DC2-R4090-130"
+    os:
+      version: "ubuntu24043"
+      iso_name: "ubuntu-24.04.3-live-server-amd64.iso"
+      # type: 安装模式，严格匹配 "minimal" 或 "server"
+      type: "server"
+      filesystem: "xfs"  # xfs or ext4
+      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      root_password: "123123"
+      chpasswd_style: "users"
+    network:
+      installer_iface: "ens81f1np1"
+      ethernets:
+        ens17f0: {}
+        ens20f0: {}
+        ens17f1: {}
+        ens20f1: {}
+      bond0:
+        enabled: true
+        ip: "10.2.23.11"
+        netmask: "255.255.255.192" # /26
+        gateway: "10.2.23.62"
+        interfaces: ["ens17f0", "ens20f0"]
+        nameservers: ["223.5.5.5", "223.6.6.6"]
+      bond1:
+        enabled: false
+        ip: "10.2.21.5"
+        netmask: "255.255.255.192"
+        interfaces: ["ens17f1", "ens20f1"]
+        # 自定义静态路由列表
+        routes:
+          - to: "10.2.21.128/26"
+            via: "10.2.21.62"
+          - to: "10.2.21.64/26"
+            via: "10.2.21.62"
+    gpu:
+      nvidia_version: "575"
+      cuda_version: "12.9"
+      nvlink: false
+  - mac: "shijihulian"
+    hostname: "XJ-DC2-R4090-119"
+    os:
+      version: "ubuntu22044"
+      iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
+      # type: 安装模式，严格匹配 "minimal" 或 "server"
+      type: "server"
+      filesystem: "xfs"  # xfs or ext4
+      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      root_password: "Mv#kpu3&%eorgDvv"
+      chpasswd_style: "users"
+    network:
+      installer_iface: "ens81f1np1"
+      ethernets:
+        ens17f0: {}
+        ens20f0: {}
+        ens17f1: {}
+        ens20f1: {}
+      bond0:
+        enabled: true
+        ip: "10.2.24.196"
+        netmask: "255.255.255.192" # /26
+        gateway: "10.2.24.254"
+        interfaces: ["ens17f0", "ens20f0"]
+        nameservers: ["223.5.5.5", "223.6.6.6"]
+      bond1:
+        enabled: false
+        ip: "10.2.21.5"
+        netmask: "255.255.255.192"
+        interfaces: ["ens17f1", "ens20f1"]
+        # 自定义静态路由列表
+        routes:
+          - to: "10.2.21.128/26"
+            via: "10.2.21.62"
+          - to: "10.2.21.64/26"
+            via: "10.2.21.62"
+    gpu:
+      nvidia_version: "575"
+      cuda_version: "12.9"
+      nvlink: false

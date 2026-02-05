@@ -1,0 +1,175 @@
+#cloud-config
+autoinstall:
+  apt:
+    disable_components: []
+    fallback: offline-install
+    geoip: true
+    mirror-selection:
+      primary:
+      - country-mirror
+      - arches: &id001
+        - amd64
+        - i386
+        uri: http://mirrors.huaweicloud.com/ubuntu/
+      - arches: &id002
+        - s390x
+        - arm64
+        - armhf
+        - powerpc
+        - ppc64el
+        - riscv64
+        uri: http://mirrors.huaweicloud.com/ubuntu-ports
+    preserve_sources_list: false
+    security:
+    - arches: *id001
+      uri: http://mirrors.huaweicloud.com/ubuntu/
+    - arches: *id002
+      uri: http://mirrors.huaweicloud.com/ubuntu-ports
+  codecs:
+    install: false
+  drivers:
+    install: false
+  identity:
+    hostname: {{HOSTNAME}}
+    password: $6$RE327ZuRHHG0amkY$zQcBd8uu.diGDiyW3iFLduprmFLESmAxPvIso393zsm/oTvzo63mztiJ1iH1Ybd4U92J8Li3xKc3GW8ld/6xX.
+    realname: user
+    username: user
+  kernel:
+    package: linux-generic
+  keyboard:
+    layout: us
+    toggle: null
+    variant: ''
+  locale: en_US.UTF-8
+  timezone: Asia/Shanghai
+{{INSTALLER_NETWORK_CONFIG}}
+  oem:
+    install: auto
+  source:
+    id: {{INSTALL_SOURCE_ID}}
+    search_drivers: false
+  ssh:
+    allow-pw: true
+    authorized-keys: []
+    install-server: true
+  storage:
+    config:
+    - ptable: gpt
+      path: /dev/sda
+      wipe: superblock
+      preserve: false
+      name: ''
+      grub_device: false
+      type: disk
+      id: disk-sda
+    - ptable: gpt
+      path: /dev/nvme0n1
+      wipe: superblock
+      preserve: false
+      name: ''
+      grub_device: false
+      type: disk
+      id: disk-nvme0
+    - ptable: gpt
+      path: /dev/nvme1n1
+      wipe: superblock
+      preserve: false
+      name: ''
+      grub_device: false
+      type: disk
+      id: disk-nvme1
+    - device: disk-sda
+      size: 1G
+      wipe: superblock
+      flag: boot
+      number: 1
+      preserve: false
+      grub_device: true
+      type: partition
+      id: partition-0
+    - fstype: fat32
+      volume: partition-0
+      preserve: false
+      type: format
+      id: format-0
+    - device: disk-sda
+      size: 2G
+      wipe: superblock
+      flag: ''
+      number: 2
+      preserve: false
+      grub_device: false
+      type: partition
+      id: partition-1
+    - fstype: ext4
+      volume: partition-1
+      preserve: false
+      type: format
+      id: format-1
+    - device: disk-sda
+      size: -1
+      wipe: superblock
+      flag: ''
+      number: 3
+      preserve: false
+      grub_device: false
+      type: partition
+      id: partition-2
+    - name: ubuntu-vg
+      devices:
+      - partition-2
+      preserve: false
+      type: lvm_volgroup
+      id: lvm_volgroup-0
+    - name: ubuntu-lv
+      volgroup: lvm_volgroup-0
+      wipe: superblock
+      preserve: false
+      type: lvm_partition
+      id: lvm_partition-0
+    - fstype: {{ROOT_FSTYPE}}
+      volume: lvm_partition-0
+      preserve: false
+      type: format
+      id: format-2
+    - path: /
+      device: format-2
+      type: mount
+      id: mount-2
+    - path: /boot
+      device: format-1
+      type: mount
+      id: mount-1
+    - path: /boot/efi
+      device: format-0
+      type: mount
+      id: mount-0
+  updates: security
+  late-commands:
+    - curtin in-target --target=/target -- wget -P /home/user/ http://{{SERVER_IP}}/res/4090/os_init.sh
+    - curtin in-target --target=/target -- echo "Install GPU Drivers..."
+    - curtin in-target --target=/target -- bash -c 'NVIDIA_VERSION={{NVIDIA_VERSION}} CUDA_VERSION={{CUDA_VERSION}} INSTALL_FABRIC_MANAGER={{NVLINK}} INSTALL_CUDNN=false bash /home/user/os_init.sh'
+    - curtin in-target --target=/target -- sed -i.bak 's/^#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+  version: 1
+  user-data:
+    write_files:
+      - path: /etc/netplan/00-installer-config.yaml
+        permissions: '0644'
+        owner: root:root
+        encoding: b64
+        content: {{FINAL_NETPLAN_YAML_BASE64}}
+    chpasswd:
+      expire: {{CHPASSWD_EXPIRE}}
+{% if CHPASSWD_STYLE == 'users' %}
+      users:
+        - { name: root, password: "{{ROOT_PASSWORD_TEXT}}", type: text }
+{% else %}
+      encrypted: {{CHPASSWD_ENCRYPTED}}
+      list: |
+        root: {{ROOT_PASSWORD_TEXT}}
+{% endif %}
+    runcmd:
+      - chown -R user.user /home/user
+      - systemctl enable nvidia-persistenced
+      - systemctl start nvidia-persistenced
+      - netplan apply

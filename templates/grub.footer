@@ -1,0 +1,14 @@
+menuentry "Install Ubuntu Server (safe graphics)" {
+	set gfxpayload=keep
+	linux	/casper/vmlinuz   quiet  nomodeset ---
+	initrd	/casper/initrd
+}
+grub_platform
+if [ "$grub_platform" = "efi" ]; then
+menuentry 'Boot from next volume' {
+	exit
+}
+menuentry 'UEFI Firmware Settings' {
+	fwsetup
+}
+fi
