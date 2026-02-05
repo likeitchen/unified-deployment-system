@@ -170,10 +170,30 @@ def generate_user_data(node, output_path):
 
     ctx['NVIDIA_VERSION'] = node['gpu']['nvidia_version']
     ctx['CUDA_VERSION'] = node['gpu']['cuda_version']
-    ctx['NVLINK'] = str(node['gpu'].get('nvlink', False)).lower()
+    
+    # NVLink Logic: Explicit Config > Inference > Default
+    # Best Practice: Convention over Configuration
+    if 'nvlink' in node.get('gpu', {}):
+        # Allow explicit override in nodes.yaml
+        nvlink_val = node['gpu']['nvlink']
+        source = "explicit config"
+    else:
+        # Inference based on hostname
+        h = node['hostname'].upper()
+        if 'A100' in h:
+            nvlink_val = True
+            source = "inferred (A100)"
+        elif '4090' in h:
+            nvlink_val = False
+            source = "inferred (4090)"
+        else:
+            nvlink_val = False
+            source = "default fallback"
+            
+    ctx['NVLINK'] = str(nvlink_val).lower()
     
     # Debug NVLINK value
-    print(f"DEBUG: Node {node['hostname']} NVLINK value: {ctx['NVLINK']} (Raw: {node['gpu'].get('nvlink')})")
+    print(f"DEBUG: Node {node['hostname']} NVLINK value: {ctx['NVLINK']} (Source: {source})")
 
     # Generate Storage Config
     # layout_type = node.get('storage_layout', 'phase2-4090')
