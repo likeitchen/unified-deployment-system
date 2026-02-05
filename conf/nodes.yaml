@@ -40,13 +40,13 @@ nodes:
       cuda_version: "12.9"
       nvlink: false
   - mac: "68:91:D0:70:17:97"
-    hostname: "XJ-DC2-R4090-130"
+    hostname: "XJ-DC1-R4090-106"
     os:
       version: "ubuntu24043"
       iso_name: "ubuntu-24.04.3-live-server-amd64.iso"
       # type: 安装模式，严格匹配 "minimal" 或 "server"
       type: "server"
-      filesystem: "xfs"  # xfs or ext4
+      filesystem: "ext4"  # xfs or ext4
       # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
       root_password: "123123"
       chpasswd_style: "users"
@@ -78,9 +78,9 @@ nodes:
     gpu:
       nvidia_version: "575"
       cuda_version: "12.9"
-      nvlink: false
+      nvlink: true
   - mac: "shijihulian"
-    hostname: "XJ-DC2-R4090-119"
+    hostname: "XJ-DC1-A100-046"
     os:
       version: "ubuntu22044"
       iso_name: "ubuntu-22.04.4-live-server-amd64.iso"

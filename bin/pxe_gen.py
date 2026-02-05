@@ -8,7 +8,8 @@ import base64
 # Configuration
 SERVER_IP = "10.2.24.5"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TEMPLATE_DIR = os.path.join(BASE_DIR, 'templates')
+PROJECT_ROOT = os.path.dirname(BASE_DIR)
+TEMPLATE_DIR = os.path.join(PROJECT_ROOT, 'templates')
 # Production paths
 # For local testing, you may temporarily set these to BASE_DIR and BASE_DIR/res
 OUTPUT_RES_DIR = "/usr/share/nginx/html/res"
@@ -98,6 +99,29 @@ def generate_network_yaml(network_config):
         
     return yaml.dump(netplan, default_flow_style=False)
 
+def infer_storage_layout(hostname):
+    """
+    Infer storage layout based on hostname naming convention.
+    Patterns:
+    - XJ-DC1-A100-xxx  -> phase1-a100 (sda + nvme0..3)
+    - XJ-DC1-R4090-xxx -> phase1-4090 (sda + sdb)
+    - XJ-DC2-R4090-xxx -> phase2-4090 (sda + nvme0..1)
+    """
+    h = hostname.upper()
+    
+    if 'DC1' in h:
+        if 'A100' in h:
+            return 'phase1-a100'
+        elif 'R4090' in h:
+            return 'phase1-4090'
+    elif 'DC2' in h:
+        if 'R4090' in h:
+            return 'phase2-4090'
+            
+    # Default fallback
+    print(f"Warning: Could not infer storage layout from hostname '{hostname}'. Defaulting to 'phase2-4090'.")
+    return 'phase2-4090'
+
 def generate_min_network_yaml(iface_name: str):
     netplan = {
         'network': {
@@ -147,6 +171,15 @@ def generate_user_data(node, output_path):
     ctx['NVIDIA_VERSION'] = node['gpu']['nvidia_version']
     ctx['CUDA_VERSION'] = node['gpu']['cuda_version']
     ctx['NVLINK'] = str(node['gpu'].get('nvlink', False)).lower()
+    
+    # Debug NVLINK value
+    print(f"DEBUG: Node {node['hostname']} NVLINK value: {ctx['NVLINK']} (Raw: {node['gpu'].get('nvlink')})")
+
+    # Generate Storage Config
+    # layout_type = node.get('storage_layout', 'phase2-4090')
+    layout_type = infer_storage_layout(node['hostname'])
+    print(f"DEBUG: Node {node['hostname']} storage layout: {layout_type}")
+    ctx['STORAGE_LAYOUT'] = layout_type
     
     # Installer-phase minimal network: choose installer_iface or fallback
     installer_iface = node['network'].get('installer_iface')
@@ -230,7 +263,11 @@ def main():
     if args.server_ip:
         SERVER_IP = args.server_ip
     
-    with open(os.path.join(BASE_DIR, 'nodes.yaml'), 'r', encoding='utf-8') as f:
+    nodes_path = os.path.join(PROJECT_ROOT, 'conf', 'nodes.yaml')
+    if not os.path.exists(nodes_path):
+        nodes_path = os.path.join(PROJECT_ROOT, 'nodes.yaml')
+
+    with open(nodes_path, 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
         
     nodes = data.get('nodes', [])

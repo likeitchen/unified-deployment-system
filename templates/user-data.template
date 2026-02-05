@@ -62,6 +62,27 @@ autoinstall:
       grub_device: false
       type: disk
       id: disk-sda
+{% if STORAGE_LAYOUT == 'phase1-4090' %}
+    - ptable: gpt
+      path: /dev/sdb
+      wipe: superblock
+      preserve: false
+      name: ''
+      grub_device: false
+      type: disk
+      id: disk-sdb
+{% elif STORAGE_LAYOUT == 'phase1-a100' %}
+{% for i in range(4) %}
+    - ptable: gpt
+      path: /dev/nvme{{i}}n1
+      wipe: superblock
+      preserve: false
+      name: ''
+      grub_device: false
+      type: disk
+      id: disk-nvme{{i}}
+{% endfor %}
+{% else %}
     - ptable: gpt
       path: /dev/nvme0n1
       wipe: superblock
@@ -78,6 +99,7 @@ autoinstall:
       grub_device: false
       type: disk
       id: disk-nvme1
+{% endif %}
     - device: disk-sda
       size: 1G
       wipe: superblock
@@ -107,7 +129,7 @@ autoinstall:
       type: format
       id: format-1
     - device: disk-sda
-      size: -1
+      size: '-1'
       wipe: superblock
       flag: ''
       number: 3
