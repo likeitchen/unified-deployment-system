@@ -10,27 +10,37 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 
 ### 1. 智能配置推断 (Intelligent Inference)
 系统能够根据主机名（Hostname）自动推断硬件架构和配置需求，大幅减少人工维护成本：
-- **存储布局推断**：
-    - `...-A100-...` -> **Phase1 A100** (sda + 4x NVMe)
-    - `...-R4090-...` (DC1) -> **Phase1 4090** (sda + sdb)
-    - `...-R4090-...` (DC2) -> **Phase2 4090** (sda + 2x NVMe)
+
+#### A. 存储布局 (Storage Layout)
+| 布局模式 | 识别规则 | 磁盘结构 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **phase1-a100** | Hostname 含 `DC1` & `A100` | `/dev/sda` (Sys) + 4x NVMe (Data) | 一期高性能计算 |
+| **phase1-4090** | Hostname 含 `DC1` & `R4090` | `/dev/sda` (Sys) + `/dev/sdb` (Data) | 一期推理节点 |
+| **phase2-4090** | Hostname 含 `DC2` & `R4090` | `/dev/sda` (Sys) + 2x NVMe (Data) | 二期标准节点 |
+
+#### B. 网络模型 (Network Profiles)
+无需手动填写复杂的网卡名称，系统自动根据机型加载网络模板：
+- **Profile 自动匹配**：
+    - `idc1-4090-g12`: `ens111f0np0`, `ens121f0np0` (Bond0)
+    - `idc1-4090-g13`: `ens13f0np0`, `ens49f0np0` (Bond0)
+    - `idc1-a100`: `ens81f0np0`, `ens81f1np1` (Bond0)
+    - `idc2-4090`: `ens17f0`, `ens20f0` (Bond0) + `ens17f1`, `ens20f1` (Bond1)
 - **NVLink 状态推断**：
     - 包含 `A100` -> **自动开启 (`true`)**
     - 包含 `4090` -> **自动关闭 (`false`)**
-    - *支持在 `nodes.yaml` 中显式覆盖*
 
-### 2. 动态模板引擎
-使用 Jinja2 模板技术，根据 `nodes.yaml` 中的元数据动态渲染 `user-data`：
+### 3. 动态模板引擎
+使用 Jinja2 模板技术，结合**严谨的 YAML 生成策略**（无锚点/无别名），确保生成的 `user-data` 100% 兼容 Cloud-init。
 - **文件系统灵活切换**：通过 `filesystem` 参数一键切换系统盘格式（xfs/ext4）。
 - **网络自动化**：自动生成复杂的 Bond/VLAN/Route 配置（Netplan）。
 - **GPU 驱动集成**：安装过程中自动注入 NVIDIA 驱动、CUDA 和 Fabric Manager。
 
 ### 3. 极简配置管理
 所有节点信息统一维护在 `conf/nodes.yaml` 中，支持：
-- MAC 地址绑定
-- 静态 IP/Bond 配置
-- 操作系统版本选择
-- Root 密码加密策略
+- **结构化网络配置**：清晰区分 `bond0` (业务) 和 `bond1` (存储/管理)。
+- **MAC 地址绑定**
+- **操作系统版本选择**
+- **Root 密码加密策略**
 
 ---
 
@@ -40,8 +50,10 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 graph TD
     A[conf/nodes.yaml] -->|Input| B(bin/pxe_gen.py)
     C[templates/user-data.template] -->|Template| B
-    B -->|Generate| D[res/nodes/MAC/user-data]
-    B -->|Generate| E[tftp/grub.cfg]
+    B -->|Inference| B1{Model/Storage/Network Profile}
+    B1 -->|Hydrate| B2[Full Config]
+    B2 -->|Generate| D[res/nodes/MAC/user-data]
+    B2 -->|Generate| E[tftp/grub.cfg]
     F[Bare Metal Node] -->|PXE Boot| E
     F -->|HTTP Request| D
 ```
@@ -58,34 +70,30 @@ graph TD
 
 ## 配置参考 (Configuration Reference)
 
-### nodes.yaml 示例
+### nodes.yaml 极简示例
 
 ```yaml
 nodes:
   - mac: "aa:bb:cc:dd:ee:ff"
-    hostname: "XJ-DC1-A100-001"  # 关键：用于推断 A100 存储和 NVLink
+    hostname: "XJ-DC2-R4090-001"  # 关键：自动推断网络模型和存储布局
     os:
       version: "ubuntu22044"
-      filesystem: "xfs"          # 仅影响根分区(/)的文件系统类型
-      # type: "minimal" 或 "server"
-      type: "server"
+      filesystem: "xfs"
     network:
-      # ... 网络配置 ...
-    gpu:
-      nvidia_version: "575"
-      cuda_version: "12.9"
-      # nvlink: true             # 可选：显式指定可覆盖自动推断逻辑
+      # 显式配置 bond0
+      bond0:
+        ip: "10.2.22.100"
+        netmask: "255.255.255.192"
+        gateway: "10.2.22.254"
+      # IDC2 可选开启 Bond1，需手动配置路由
+      bond1:
+        enabled: true
+        ip: "10.2.21.100"
+        netmask: "255.255.255.192"
+        routes:
+          - to: "10.2.21.128/26"
+            via: "10.2.21.62"
 ```
-
-### 存储布局详解 (Storage Layouts)
-
-系统目前内置三种标准存储模板，由 `bin/pxe_gen.py` 自动选择：
-
-| 布局名称 (Layout) | 匹配规则 (Hostname) | 磁盘结构 | 适用场景 |
-| :--- | :--- | :--- | :--- |
-| **phase1-a100** | 包含 `DC1` & `A100` | `/dev/sda` (Sys) + 4x NVMe (Data) | 一期 A100 高性能计算节点 |
-| **phase1-4090** | 包含 `DC1` & `R4090` | `/dev/sda` (Sys) + `/dev/sdb` (Data) | 一期 4090 推理节点 |
-| **phase2-4090** | 包含 `DC2` & `R4090` | `/dev/sda` (Sys) + 2x NVMe (Data) | 二期 4090 标准节点 |
 
 ---
 

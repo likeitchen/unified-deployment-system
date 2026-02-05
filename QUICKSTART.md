@@ -13,23 +13,36 @@
 
 ## 5 分钟上手
 
-### 1. 配置节点信息
-编辑 `conf/nodes.yaml`，添加你的机器信息。只需关注基础网络和命名，**高级配置（存储、NVLink）将自动推断**。
+### 1. 配置节点信息 (极简模式)
+
+得益于**智能推断**特性，你不再需要手动填写繁琐的网卡名称（如 `ens111f0np0`）。只需编辑 `conf/nodes.yaml`，关注 IP 和主机名即可。
+
+**示例：配置一台 IDC2 的 4090 节点**
 
 ```yaml
 nodes:
   - mac: "00:11:22:33:44:55"
-    hostname: "XJ-DC2-R4090-001"  # 系统将自动识别为二期4090配置
+    hostname: "XJ-DC2-R4090-001"  # 系统自动识别为 IDC2-4090 机型
     os:
       version: "ubuntu22044"
-      filesystem: "xfs"          # 推荐：xfs (高性能) 或 ext4 (通用)
+      filesystem: "xfs"          # 推荐：xfs (高性能)
     network:
-      # 配置你的管理网口
-      installer_iface: "eth0"
+      # --- 主业务网 (Bond0) ---
+      # 显式结构：直接定义 bond0 配置
       bond0:
+        ip: "10.2.22.242"
+        netmask: "255.255.255.192"
+        gateway: "10.2.22.254"
+      
+      # --- 存储/管理网 (Bond1) ---
+      # IDC2 特有：需开启开关并手动配置静态路由
+      bond1:
         enabled: true
-        ip: "10.0.0.10"
-        # ...
+        ip: "10.2.21.5"
+        netmask: "255.255.255.192"
+        routes:
+          - to: "10.2.21.128/26"
+            via: "10.2.21.62"
 ```
 
 ### 2. 生成配置文件
@@ -57,26 +70,27 @@ python bin/pxe_gen.py \
 ### 3. 验证生成结果
 检查生成的 `user-data` 文件，确认配置是否符合预期：
 ```bash
-# 查看生成的 user-data
+# 查看生成的 user-data (base64 解码后)
 cat output/res/nodes/00-11-22-33-44-55/user-data
 ```
 **检查点：**
-- `storage` 块是否包含正确的磁盘（如 nvme0n1, nvme1n1）。
-- `fstype` 是否为你设置的 `xfs` 或 `ext4`。
-- `late-commands` 中的 `INSTALL_FABRIC_MANAGER` 是否正确（A100=true, 4090=false）。
+- **网卡名称**：确认是否已自动填充为 `ens17f0/ens20f0` (针对 IDC2)。
+- **路由规则**：如果开启了 Bond1，确认 user-data 中是否包含你手动配置的 `routes` 片段。
+- **YAML 格式**：确认生成的 Netplan 配置中没有 `&id001` 等锚点符号（应完全展开）。
 
 ---
 
 ## 常见场景 (Scenarios)
 
-### 场景 A：需要强制开启 NVLink（非 A100 机器）
-如果某台 4090 机器改装了 NVLink，或者你需要强制测试该功能：
+### 场景 A：IDC1 4090 G12 机型
+默认情况下，IDC1 4090 会被识别为 G13 机型（网卡为 `ens13...`）。如果是 G12 机型（网卡为 `ens111...`），需要显式指定 `variant`。
 
 **修改 `conf/nodes.yaml`：**
 ```yaml
-    gpu:
-      # ...
-      nvlink: true  # 显式覆盖，强制开启
+  - mac: "..."
+    hostname: "XJ-DC1-R4090-002"
+    variant: "g12"  # 显式指定 G12 变体
+    # ...
 ```
 
 ### 场景 B：切换系统盘文件系统
@@ -88,17 +102,25 @@ cat output/res/nodes/00-11-22-33-44-55/user-data
       filesystem: "ext4"  # 默认为 xfs
 ```
 
-### 场景 C：新增一种全新的机型
-目前不支持该机型的主机名自动推断？
-1. 修改 `bin/pxe_gen.py` 中的 `infer_storage_layout` 函数，添加新的匹配逻辑。
-2. 修改 `templates/user-data.template`，在 Storage 部分添加对应的 `{% elif %}` 分支。
+### 场景 C：自定义 Bond 参数
+虽然 Profile 提供了默认的 Bond 参数（如 `lacp-rate: fast`），你仍可以在 `nodes.yaml` 中覆盖它。
+
+```yaml
+    network:
+      bond0:
+        parameters:
+          mode: "active-backup"  # 覆盖默认的 802.3ad
+```
 
 ---
 
 ## 故障排查 (Troubleshooting)
 
-- **Q: 生成的配置里没有 NVMe 盘？**
-  - A: 检查 `hostname` 是否正确。系统依赖 Hostname 中的 `DC1`/`DC2` 和 `A100`/`R4090` 关键字来判断。如果 Hostname 不规范，将回退到默认配置。
+- **Q: 生成的配置里没有 Bond1？**
+  - A: 检查 `hostname` 是否包含 `DC2`。只有 IDC2 模型才支持 Bond1。同时确保在 `nodes.yaml` 中设置了 `bond1: { enabled: true }`。
 
-- **Q: 安装过程中报错 "curtin: error: ... filesystem"？**
-  - A: 检查 `nodes.yaml` 中的 `filesystem` 字段是否拼写正确（只能是 `xfs`, `ext4`, `btrfs` 等合法 Linux 文件系统名称）。
+- **Q: 静态路由没有生效？**
+  - A: 路由注入是绑定在 `Network Profile` 中的。确保你的节点被正确识别为 `idc2-4090` 模型。
+
+- **Q: 安装过程中报错 YAML 解析错误？**
+  - A: 我们已升级生成器，强制禁用 YAML 锚点/别名。请确保使用最新的 `bin/pxe_gen.py` 生成配置。

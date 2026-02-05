@@ -1,127 +1,130 @@
+# ==============================================================================
+# Unified Deployment System (UDS) - 节点配置文件
+# ==============================================================================
+# 
+# [设计理念]
+# 本文件遵循 "Convention over Configuration"（约定优于配置）原则。
+# 通过 `hostname` 自动推断硬件环境，你只需要关注业务相关的配置。
+#
+# [智能推断 (Intelligent Inference)]
+# 系统会根据 Hostname (如 XJ-DC1-R4090-106) 自动推断以下硬件参数：
+# 1. 网络模型 (Network Profile):
+#    - 自动映射物理接口名称 (如 ens17f0, ens111f0np0 等) 到逻辑 Bond。
+#    - IDC1 4090 -> 单 Bond (bond0)
+#    - IDC2 4090 -> 双 Bond (bond0 + bond1)
+# 2. 存储布局 (Storage Layout):
+#    - 自动识别系统盘 (/dev/sda) 和数据盘 (NVMe) 的数量及分区策略。
+# 3. GPU 特性 (NVLink):
+#    - A100 -> 开启 NVLink
+#    - 4090 -> 关闭 NVLink
+#
+# [网络配置说明]
+# 建议采用显式层级结构进行维护，清晰展示每个 Bond 的业务用途。
+# ==============================================================================
+
 nodes:
+  # ----------------------------------------------------------------------------
+  # [示例 1] IDC2 4090 节点 (双 Bond 模式)
+  # ----------------------------------------------------------------------------
   - mac: "hongruichuangxin"
     hostname: "XJ-DC2-R4090-061"
+    
+    # [操作系统配置]
+    # version:       对应 autoinstall 模板中的版本标识 (如 ubuntu22044)
+    # iso_name:      对应 PXE 服务器上的 ISO 文件名
+    # type:          安装类型 (server / minimal)
+    # filesystem:    根分区文件系统类型 (推荐 xfs，兼容性需求可选 ext4)
+    # root_password: 系统 root 密码 (明文，安装时自动加密)
     os:
       version: "ubuntu22044"
       iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
-      # type: 安装模式，严格匹配 "minimal" 或 "server"
       type: "server"
-      filesystem: "xfs"  # xfs or ext4
-      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      filesystem: "xfs"
       root_password: "f##R&H&Ac$U14EZG"
       chpasswd_style: "users"
+    
+    # [网络配置]
+    # 显式定义 bond0 和 bond1，便于维护多平面网络
     network:
-      installer_iface: "ens81f1np1"
-      ethernets:
-        ens17f0: {}
-        ens20f0: {}
-        ens17f1: {}
-        ens20f1: {}
+      # --- 业务/计算网络 (Primary) ---
       bond0:
-        enabled: true
         ip: "10.2.22.242"
-        netmask: "255.255.255.192" # /26
+        netmask: "255.255.255.192"
         gateway: "10.2.22.254"
-        interfaces: ["ens17f0", "ens20f0"]
-        nameservers: ["223.5.5.5", "223.6.6.6"]
+      
+      # --- 存储/管理网络 (Secondary) ---
+      # IDC2 节点需显式启用 bond1，并配置静态路由以访问特定存储网段
       bond1:
-        enabled: false
+        enabled: true
         ip: "10.2.21.5"
         netmask: "255.255.255.192"
-        interfaces: ["ens17f1", "ens20f1"]
-        # 自定义静态路由列表
+        # gateway: "..."  <-- 注意：通常非主接口不配置默认网关，而是使用静态路由
+        
+        # [静态路由表]
+        # 用于解决非默认网关的流量走向问题
         routes:
           - to: "10.2.21.128/26"
             via: "10.2.21.62"
           - to: "10.2.21.64/26"
             via: "10.2.21.62"
+        
+    # [GPU 配置]
     gpu:
       nvidia_version: "575"
       cuda_version: "12.9"
-      # nvlink: false # Auto-inferred from hostname (4090 -> false)
+      # nvlink: false  (系统已根据 4090 自动推断为 false，此处可省略)
+
+  # ----------------------------------------------------------------------------
+  # [示例 2] IDC1 4090 节点 (单 Bond 模式 - G12)
+  # ----------------------------------------------------------------------------
   - mac: "68:91:D0:70:17:97"
     hostname: "XJ-DC1-R4090-106"
+    
+    # [变体指定]
+    # IDC1 4090 存在 G12/G13 两种机型，默认推断为 G13。
+    # 如需指定 G12 (ens111f0np0/ens121f0np0)，请取消下方注释:
+    variant: "g12"
+    
     os:
       version: "ubuntu24043"
       iso_name: "ubuntu-24.04.3-live-server-amd64.iso"
-      # type: 安装模式，严格匹配 "minimal" 或 "server"
       type: "server"
-      filesystem: "ext4"  # xfs or ext4
-      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      filesystem: "ext4"          # 兼容旧系统的 ext4 格式
       root_password: "123123"
       chpasswd_style: "users"
+    
     network:
-      installer_iface: "ens81f1np1"
-      ethernets:
-        ens17f0: {}
-        ens20f0: {}
-        ens17f1: {}
-        ens20f1: {}
+      # IDC1 仅需配置 bond0
       bond0:
-        enabled: true
         ip: "10.2.23.11"
-        netmask: "255.255.255.192" # /26
-        gateway: "10.2.23.62"
-        interfaces: ["ens17f0", "ens20f0"]
-        nameservers: ["223.5.5.5", "223.6.6.6"]
-      bond1:
-        enabled: false
-        ip: "10.2.21.5"
         netmask: "255.255.255.192"
-        interfaces: ["ens17f1", "ens20f1"]
-        # 自定义静态路由列表
-        routes:
-          - to: "10.2.21.128/26"
-            via: "10.2.21.62"
-          - to: "10.2.21.64/26"
-            via: "10.2.21.62"
+        gateway: "10.2.23.62"
+      
     gpu:
       nvidia_version: "575"
       cuda_version: "12.9"
-      # nvlink: true # Auto-inferred from hostname (4090 -> false, wait, checking logic)
-      # Wait, this is 4090, so it should be false.
-      # User had nvlink: true here for testing, I should remove it to let inference work (which will make it false)
-      # OR keep it to test OVERRIDE.
-      # User wants to know if "intelligent" is better.
-      # I will remove it to demonstrate inference, BUT I will comment it out so user knows they CAN override.
-      # For A100 below I will also remove it.
+
+  # ----------------------------------------------------------------------------
+  # [示例 3] IDC1 A100 节点 (高性能计算)
+  # ----------------------------------------------------------------------------
   - mac: "shijihulian"
     hostname: "XJ-DC1-A100-046"
+    
     os:
       version: "ubuntu22044"
       iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
-      # type: 安装模式，严格匹配 "minimal" 或 "server"
       type: "server"
-      filesystem: "xfs"  # xfs or ext4
-      # root_password: 支持明文 (如 "123456") 或 SHA-512 哈希 ($6$...)
+      filesystem: "xfs"
       root_password: "Mv#kpu3&%eorgDvv"
       chpasswd_style: "users"
+    
     network:
-      installer_iface: "ens81f1np1"
-      ethernets:
-        ens17f0: {}
-        ens20f0: {}
-        ens17f1: {}
-        ens20f1: {}
       bond0:
-        enabled: true
         ip: "10.2.24.196"
-        netmask: "255.255.255.192" # /26
-        gateway: "10.2.24.254"
-        interfaces: ["ens17f0", "ens20f0"]
-        nameservers: ["223.5.5.5", "223.6.6.6"]
-      bond1:
-        enabled: false
-        ip: "10.2.21.5"
         netmask: "255.255.255.192"
-        interfaces: ["ens17f1", "ens20f1"]
-        # 自定义静态路由列表
-        routes:
-          - to: "10.2.21.128/26"
-            via: "10.2.21.62"
-          - to: "10.2.21.64/26"
-            via: "10.2.21.62"
+        gateway: "10.2.24.254"
+      
     gpu:
       nvidia_version: "575"
       cuda_version: "12.9"
-      # nvlink: false # Auto-inferred from hostname (A100 -> true)
+      # nvlink: true   (系统已根据 A100 自动推断为 true)

@@ -5,6 +5,10 @@ import argparse
 from jinja2 import Template
 import base64
 
+class NoAliasDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data):
+        return True
+
 # Configuration
 SERVER_IP = "10.2.24.5"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -14,6 +18,76 @@ TEMPLATE_DIR = os.path.join(PROJECT_ROOT, 'templates')
 # For local testing, you may temporarily set these to BASE_DIR and BASE_DIR/res
 OUTPUT_RES_DIR = "/usr/share/nginx/html/res"
 OUTPUT_TFTP_DIR = "/var/lib/tftpboot"
+
+# Network Profiles for different hardware models
+NETWORK_PROFILES = {
+    'idc1-4090-g12': {
+        'ethernets': ['ens111f0np0', 'ens111f1np1', 'ens121f0np0', 'ens121f1np1'],
+        'bonds': {
+            'bond0': {
+                'interfaces': ['ens111f0np0', 'ens121f0np0'],
+                'parameters': {
+                    'mode': '802.3ad',
+                    'lacp-rate': 'fast',
+                    'mii-monitor-interval': 100,
+                    'transmit-hash-policy': 'layer3+4'
+                }
+            }
+        }
+    },
+    'idc1-4090-g13': {
+        'ethernets': ['ens13f0np0', 'ens49f0np0'],
+        'bonds': {
+            'bond0': {
+                'interfaces': ['ens13f0np0', 'ens49f0np0'],
+                'parameters': {
+                     'mode': '802.3ad',
+                     'lacp-rate': 'fast',
+                     'transmit-hash-policy': 'layer3+4'
+                }
+            }
+        }
+    },
+    'idc1-a100': {
+        'ethernets': ['ens81f0np0', 'ens81f1np1'],
+        'bonds': {
+            'bond0': {
+                'interfaces': ['ens81f0np0', 'ens81f1np1'],
+                'parameters': {
+                     'mode': '802.3ad',
+                     'lacp-rate': 'fast',
+                     'mii-monitor-interval': 100,
+                     'transmit-hash-policy': 'layer3+4'
+                }
+            }
+        }
+    },
+    'idc2-4090': {
+        'ethernets': ['ens17f0', 'ens20f0', 'ens17f1', 'ens20f1'],
+        'bonds': {
+            'bond0': {
+                'interfaces': ['ens17f0', 'ens20f0'],
+                'parameters': {
+                     'mode': '802.3ad',
+                     'lacp-rate': 'fast',
+                     'mii-monitor-interval': 100,
+                     'transmit-hash-policy': 'layer3+4'
+                }
+            },
+            'bond1': {
+                'interfaces': ['ens17f1', 'ens20f1'],
+                'parameters': {
+                     'mode': '802.3ad',
+                     'lacp-rate': 'fast',
+                     'mii-monitor-interval': 100,
+                     'transmit-hash-policy': 'layer3+4'
+                }
+            }
+        }
+    }
+}
+
+DEFAULT_NAMESERVERS = ["223.5.5.5", "223.6.6.6"]
 
 def ensure_dir(path):
     if not os.path.exists(path):
@@ -50,12 +124,12 @@ def generate_network_yaml(network_config):
             
         bond_def = {
             'interfaces': interfaces,
-            'parameters': {
+            'parameters': bond_data.get('parameters', {
                 'mode': '802.3ad',
                 'lacp-rate': 'fast',
                 'mii-monitor-interval': 100,
                 'transmit-hash-policy': 'layer3+4'
-            }
+            })
         }
         
         if bond_data.get('ip'):
@@ -95,9 +169,18 @@ def generate_network_yaml(network_config):
                 'metric': 100
             })
             
+        # Auto-generate routing policy for non-primary bonds (e.g. bond1)
+        # This ensures return traffic uses the correct interface
+        if bond_name != 'bond0' and bond_data.get('ip'):
+            ip_addr = bond_data['ip'].split('/')[0]
+            bond_def['routing-policy'] = [{'from': ip_addr}]
+
+        if bond_data.get('routing-policy'):
+            bond_def['routing-policy'] = bond_data['routing-policy']
+
         netplan['network']['bonds'][bond_name] = bond_def
         
-    return yaml.dump(netplan, default_flow_style=False)
+    return yaml.dump(netplan, Dumper=NoAliasDumper, default_flow_style=False)
 
 def infer_storage_layout(hostname):
     """
@@ -122,6 +205,107 @@ def infer_storage_layout(hostname):
     print(f"Warning: Could not infer storage layout from hostname '{hostname}'. Defaulting to 'phase2-4090'.")
     return 'phase2-4090'
 
+def infer_network_profile(hostname, variant=None):
+    """
+    Infer network profile key from hostname and optional variant.
+    """
+    h = hostname.upper()
+    
+    # IDC2 Logic (Dual Bond)
+    if 'DC2' in h and '4090' in h:
+        return 'idc2-4090'
+        
+    # IDC1 Logic (Single Bond)
+    if 'DC1' in h:
+        if 'A100' in h:
+            return 'idc1-a100'
+        if 'R4090' in h:
+            # Ambiguous case: G12 vs G13
+            # Default to G13 (more common), use variant='g12' for G12
+            if variant and str(variant).lower() == 'g12':
+                return 'idc1-4090-g12'
+            return 'idc1-4090-g13'
+            
+    return None
+
+def apply_network_profile(node):
+    """
+    Hydrate node network config based on model profile.
+    Supports flattened config (ip/netmask/gateway in root) and auto-DNS.
+    """
+    # 1. Infer Model if not present
+    model = node.get('model')
+    if not model:
+        # Try to infer from hostname
+        # Check for 'variant' in node config to help disambiguate (e.g. for IDC1 4090)
+        variant = node.get('variant')
+        model = infer_network_profile(node['hostname'], variant)
+        if model:
+            print(f"DEBUG: Inferred network model '{model}' for {node['hostname']}")
+            node['model'] = model
+            
+    if not model or model not in NETWORK_PROFILES:
+        return
+
+    profile = NETWORK_PROFILES[model]
+    net_config = node.setdefault('network', {})
+
+    # 2. Handle Flattened Config (Move IP/Netmask/Gateway to bond0)
+    # If user provides ip/netmask/gateway at network level, assume it's for the primary bond (bond0)
+    flat_keys = ['ip', 'netmask', 'gateway']
+    if any(k in net_config for k in flat_keys):
+        if 'bond0' not in net_config:
+            net_config['bond0'] = {'enabled': True}
+        
+        # Move keys
+        for k in flat_keys:
+            if k in net_config:
+                net_config['bond0'][k] = net_config.pop(k)
+
+    # 3. Merge Ethernets
+    if 'ethernets' not in net_config:
+        net_config['ethernets'] = {}
+    
+    for iface in profile.get('ethernets', []):
+        if iface not in net_config['ethernets']:
+            net_config['ethernets'][iface] = {}
+
+    # 4. Merge Bonds
+    for bond_name, bond_profile in profile.get('bonds', {}).items():
+        # Ensure bond exists in node config if not present (to carry interfaces/params)
+        # If user didn't define it, we assume enabled=True because the profile dictates it.
+        if bond_name not in net_config:
+            # Special case: bond1 in IDC2 might be optional or unconfigured?
+            # User said "IDC2 is bond0+bond1", implying it should be present.
+            # We enable it. If no IP is provided, it will just be a bond without IP (L2).
+            # Update: If it's IDC2 (or any dual bond profile), we want to respect explicit user config if possible.
+            # But if missing entirely, we default to enabled so interfaces get attached.
+            net_config[bond_name] = {'enabled': True}
+            
+        bond_config = net_config[bond_name]
+        
+        # Ensure enabled defaults to True if not specified (since it's in the profile)
+        if 'enabled' not in bond_config:
+            bond_config['enabled'] = True
+        
+        # Merge Interfaces (Profile is authority)
+        bond_config['interfaces'] = bond_profile['interfaces']
+        
+        # Merge Parameters (Profile is default)
+        if 'parameters' not in bond_config:
+            bond_config['parameters'] = bond_profile.get('parameters', {})
+
+        # Merge Routes (Profile is default injection)
+        if 'routes' in bond_profile:
+             user_routes = bond_config.get('routes', [])
+             # Combine user routes and profile routes
+             bond_config['routes'] = user_routes + bond_profile['routes']
+
+        # 5. Auto-inject DNS (Global Default)
+        # Only inject if IP is configured (implies L3 usage) and nameservers missing
+        if 'ip' in bond_config and 'nameservers' not in bond_config:
+             bond_config['nameservers'] = DEFAULT_NAMESERVERS
+
 def generate_min_network_yaml(iface_name: str):
     netplan = {
         'network': {
@@ -136,6 +320,9 @@ def generate_min_network_yaml(iface_name: str):
     return yaml.dump(netplan, default_flow_style=False)
 
 def generate_user_data(node, output_path):
+    # Apply network profile to hydrate interfaces and bonds
+    apply_network_profile(node)
+
     with open(os.path.join(TEMPLATE_DIR, 'user-data.template'), 'r', encoding='utf-8') as f:
         template_content = f.read()
         
