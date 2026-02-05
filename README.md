@@ -48,7 +48,7 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 
 ```mermaid
 graph TD
-    A[conf/nodes.yaml] -->|Input| B(bin/pxe_gen.py)
+    A[conf/nodes.yaml] -->|Input| B(bin/uds.py)
     C[templates/user-data.template] -->|Template| B
     B -->|Inference| B1{Model/Storage/Network Profile}
     B1 -->|Hydrate| B2[Full Config]
@@ -59,7 +59,7 @@ graph TD
 ```
 
 ### 目录结构
-- `bin/`: 核心生成脚本 (`pxe_gen.py`)
+- `bin/`: 核心生成脚本 (`uds.py`)
 - `conf/`: 节点配置文件 (`nodes.yaml`)
 - `templates/`: Autoinstall 模板 (`user-data.template`, `grub.cfg` 等)
 - `res/`: 生成的 HTTP 资源目录（包含 `user-data`）

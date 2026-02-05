@@ -54,7 +54,7 @@ nodes:
 mkdir -p output/res output/tftp
 
 # 运行生成器
-python bin/pxe_gen.py \
+python bin/uds.py \
   --output-res-dir ./output/res \
   --output-tftp-dir ./output/tftp \
   --server-ip 10.2.24.5
@@ -62,7 +62,7 @@ python bin/pxe_gen.py \
 
 **生产模式（部署到 Nginx/TFTP 目录）：**
 ```bash
-python bin/pxe_gen.py \
+python bin/uds.py \
   --output-res-dir /usr/share/nginx/html/res \
   --output-tftp-dir /var/lib/tftpboot
 ```
