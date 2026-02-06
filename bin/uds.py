@@ -4,6 +4,7 @@ import yaml
 import argparse
 from jinja2 import Template
 import base64
+import copy
 
 class NoAliasDumper(yaml.SafeDumper):
     def ignore_aliases(self, data):
@@ -63,10 +64,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc2-4090': {
-        'ethernets': ['ens17f0', 'ens20f0', 'ens17f1', 'ens20f1'],
+        'ethernets': ['ens17f0np0', 'ens20f0np0', 'ens17f1np1', 'ens20f1np1'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens17f0', 'ens20f0'],
+                'interfaces': ['ens17f0np0', 'ens20f0np0'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -75,7 +76,7 @@ NETWORK_PROFILES = {
                 }
             },
             'bond1': {
-                'interfaces': ['ens17f1', 'ens20f1'],
+                'interfaces': ['ens17f1np1', 'ens20f1np1'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -257,7 +258,43 @@ def apply_network_profile(node):
     if not model or model not in NETWORK_PROFILES:
         return
 
-    profile = NETWORK_PROFILES[model]
+    # Use deepcopy to avoid polluting the global profile when modifying for specific nodes (e.g. G12 adaptation)
+    profile = copy.deepcopy(NETWORK_PROFILES[model])
+
+    # [网卡名称适配逻辑]
+    # 用户反馈：不同机型在不同内核/OS版本下网卡名称存在差异 (是否带 npX 后缀)。
+    # 统一策略：Profile 中定义为带后缀的新式命名 (Future-proof)，针对旧 OS/内核进行剥离。
+    
+    should_strip = False
+    os_version = node['os'].get('version', '')
+    
+    if model == 'idc1-4090-g12':
+        # G12: Ubuntu 20.04 (Kernel 5.4) 不带后缀; 22.04 (Kernel 5.15) 及以上带后缀
+        if os_version.startswith('ubuntu20'):
+             should_strip = True
+             
+    elif model == 'idc2-4090':
+        # DC2: Ubuntu 22.04 (Kernel 5.15) 不带后缀; 24.04 (Kernel 6.x) 带后缀
+        if not os_version.startswith('ubuntu24'):
+             should_strip = True
+             
+    if should_strip:
+        print(f"DEBUG: Detected legacy naming scenario for {model} on {os_version}. Stripping 'np' suffixes.")
+        
+        def strip_np(name):
+            # 替换 np0, np1 为空字符串
+            return name.replace('np0', '').replace('np1', '')
+        
+        # 1. Update ethernets list
+        if 'ethernets' in profile:
+            profile['ethernets'] = [strip_np(e) for e in profile['ethernets']]
+            
+        # 2. Update bonds interfaces
+        if 'bonds' in profile:
+            for b_val in profile['bonds'].values():
+                if 'interfaces' in b_val:
+                    b_val['interfaces'] = [strip_np(i) for i in b_val['interfaces']]
+
     net_config = node.setdefault('network', {})
 
     # 2. Handle Flattened Config (Move IP/Netmask/Gateway to bond0)
