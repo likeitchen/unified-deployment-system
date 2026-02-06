@@ -31,13 +31,12 @@ nodes:
     
     # [操作系统配置]
     # version:       对应 autoinstall 模板中的版本标识 (如 ubuntu22044)
-    # iso_name:      对应 PXE 服务器上的 ISO 文件名
+    # iso_name:      [可选] 对应 PXE 服务器上的 ISO 文件名。若未指定，将根据 version 自动映射 (如 ubuntu22044 -> ubuntu-22.04.4-live-server-amd64.iso)
     # type:          安装类型 (server / minimal)
     # filesystem:    根分区文件系统类型 (推荐 xfs，兼容性需求可选 ext4)
     # root_password: 系统 root 密码 (明文，安装时自动加密)
     os:
       version: "ubuntu22044"
-      iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
       type: "server"
       filesystem: "xfs"
       root_password: "f##R&H&Ac$U14EZG"
@@ -112,7 +111,6 @@ nodes:
     
     os:
       version: "ubuntu22044"
-      iso_name: "ubuntu-22.04.4-live-server-amd64.iso"
       type: "server"
       filesystem: "xfs"
       root_password: "Mv#kpu3&%eorgDvv"

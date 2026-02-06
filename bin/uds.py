@@ -89,6 +89,13 @@ NETWORK_PROFILES = {
 
 DEFAULT_NAMESERVERS = ["223.5.5.5", "223.6.6.6"]
 
+ISO_MAPPING = {
+    'ubuntu20046': 'ubuntu-20.04.6-live-server-amd64.iso',
+    'ubuntu22044': 'ubuntu-22.04.4-live-server-amd64.iso',
+    'ubuntu22045': 'ubuntu-22.04.5-live-server-amd64.iso',
+    'ubuntu24043': 'ubuntu-24.04.3-live-server-amd64.iso'
+}
+
 def ensure_dir(path):
     if not os.path.exists(path):
         os.makedirs(path)
@@ -430,7 +437,9 @@ def generate_grub_cfg(nodes, output_path):
         mac = node['mac']
         hostname = node['hostname']
         version = node['os']['version'] # e.g. ubuntu22044
-        iso_name = node['os'].get('iso_name', f"{version}.iso")
+        iso_name = node['os'].get('iso_name')
+        if not iso_name:
+            iso_name = ISO_MAPPING.get(version, f"{version}.iso")
         
         # Determine path to user-data
         # We assume it's hosted at /res/nodes/<mac-with-dashes>/
