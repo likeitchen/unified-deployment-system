@@ -85,8 +85,7 @@ nodes:
     variant: "g12"
     
     os:
-      version: "ubuntu24043"
-      iso_name: "ubuntu-24.04.3-live-server-amd64.iso"
+      version: "ubuntu24043"      # 自动映射到 ubuntu-24.04.3-live-server-amd64.iso
       type: "server"
       filesystem: "ext4"          # 兼容旧系统的 ext4 格式
       root_password: "123123"

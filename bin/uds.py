@@ -89,6 +89,9 @@ NETWORK_PROFILES = {
 
 DEFAULT_NAMESERVERS = ["223.5.5.5", "223.6.6.6"]
 
+# ISO 镜像映射表
+# 维护 OS 版本 (version) 与 ISO 文件名 (iso_name) 的对应关系
+# 避免在 nodes.yaml 中重复填写冗长的 ISO 文件名
 ISO_MAPPING = {
     'ubuntu20046': 'ubuntu-20.04.6-live-server-amd64.iso',
     'ubuntu22044': 'ubuntu-22.04.4-live-server-amd64.iso',
@@ -444,6 +447,9 @@ def generate_grub_cfg(nodes, output_path):
         # Determine path to user-data
         # Calculate relative path from web root to support custom OUTPUT_RES_DIR
         # Default web root: /usr/share/nginx/html
+        # 动态计算 User-Data 的 URL 路径
+        # 逻辑：根据用户指定的 --output-res-dir 参数，计算其相对于 Nginx 根目录的相对路径
+        # 目的：支持多期项目（如 /res/cxn 和 /res）共存，确保 Autoinstall 能准确找到配置文件
         web_root = '/usr/share/nginx/html'
         
         # Normalize paths for comparison (handle potential trailing slashes)
@@ -558,6 +564,11 @@ def main():
         # Also create empty meta-data
         with open(os.path.join(os.path.dirname(output_path), 'meta-data'), 'w', encoding='utf-8') as f:
             f.write(f"instance-id: {mac}\nlocal-hostname: {node['hostname']}")
+
+        # [优化] 生成空的 vendor-data 以消除 Autoinstall 过程中的 404 等待
+        # Cloud-init 会尝试获取 vendor-data，如果 404 会多次重试导致卡顿
+        with open(os.path.join(os.path.dirname(output_path), 'vendor-data'), 'w', encoding='utf-8') as f:
+            f.write("#cloud-config\n{}")
 
     # Generate grub.cfg
     grub_path = os.path.join(OUTPUT_TFTP_DIR, 'grub.cfg')

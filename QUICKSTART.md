@@ -24,8 +24,8 @@ nodes:
   - mac: "00:11:22:33:44:55"
     hostname: "XJ-DC2-R4090-001"  # 系统自动识别为 IDC2-4090 机型
     os:
-      version: "ubuntu22044"
-      filesystem: "xfs"          # 推荐：xfs (高性能)
+      version: "ubuntu22044"      # 只需指定版本，系统自动映射 ISO (无需手动填写 iso_name)
+      filesystem: "xfs"           # 推荐：xfs (高性能)
     network:
       # --- 主业务网 (Bond0) ---
       # 显式结构：直接定义 bond0 配置
@@ -80,6 +80,29 @@ cat output/res/nodes/00-11-22-33-44-55/user-data
 
 ---
 
+## 进阶特性 (Advanced Features)
+
+### 1. 动态 User-Data URL (支持多期项目共存)
+系统会自动根据 `--output-res-dir` 参数动态生成 `grub.cfg` 中的 `user-data` URL，完美支持多期项目使用不同目录的场景。
+
+**逻辑说明：**
+- **默认模式**：未指定或使用默认路径时，URL 指向 `/res/nodes/...`
+- **一期项目**：`--output-res-dir /usr/share/nginx/html/res/cxn` -> URL 指向 `/res/cxn/nodes/...`
+- **二期项目**：`--output-res-dir /usr/share/nginx/html/res` -> URL 指向 `/res/nodes/...`
+
+**注意**：`--output-res-dir` 必须位于 Nginx 的 Web 根目录（`/usr/share/nginx/html`）之下，否则系统会降级回退到默认路径并发出警告。
+
+### 2. ISO 镜像自动映射
+在 `conf/nodes.yaml` 中，你只需指定简短的 `version`（如 `ubuntu22044`），系统会自动映射到对应的完整 ISO 文件名（如 `ubuntu-22.04.4-live-server-amd64.iso`）。这消除了手动维护 ISO 文件名的繁琐工作。
+
+支持的版本映射：
+- `ubuntu20046` -> `ubuntu-20.04.6-live-server-amd64.iso`
+- `ubuntu22044` -> `ubuntu-22.04.4-live-server-amd64.iso`
+- `ubuntu22045` -> `ubuntu-22.04.5-live-server-amd64.iso`
+- `ubuntu24043` -> `ubuntu-24.04.3-live-server-amd64.iso`
+
+---
+
 ## 常见场景 (Scenarios)
 
 ### 场景 A：IDC1 4090 G12 机型
@@ -124,3 +147,6 @@ cat output/res/nodes/00-11-22-33-44-55/user-data
 
 - **Q: 安装过程中报错 YAML 解析错误？**
   - A: 我们已升级生成器，强制禁用 YAML 锚点/别名。请确保使用最新的 `bin/pxe_gen.py` 生成配置。
+
+- **Q: 自动安装被中断，进入语言选择界面？**
+  - A: 通常是因为 `user-data` 文件无法访问 (404 Error)。请检查 Nginx 日志，并确保使用了最新的 `uds.py`，它能自动根据 `--output-res-dir` 生成正确的 URL 路径。
