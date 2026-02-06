@@ -442,11 +442,56 @@ def generate_grub_cfg(nodes, output_path):
             iso_name = ISO_MAPPING.get(version, f"{version}.iso")
         
         # Determine path to user-data
-        # We assume it's hosted at /res/nodes/<mac-with-dashes>/
+        # Calculate relative path from web root to support custom OUTPUT_RES_DIR
+        # Default web root: /usr/share/nginx/html
+        web_root = '/usr/share/nginx/html'
+        
+        # Normalize paths for comparison (handle potential trailing slashes)
+        # We use string replacement to handle potential cross-platform execution issues
+        # if the script is run on Windows but using Linux paths (though unlikely for this use case)
+        # But best to rely on os.path logic assuming script runs on the target machine.
+        
+        try:
+            # We use os.path.relpath to find the path relative to web root
+            # This assumes OUTPUT_RES_DIR is a subdirectory of web_root
+            rel_path = os.path.relpath(OUTPUT_RES_DIR, web_root)
+            
+            # If rel_path starts with '..', it means it's not inside web_root
+            if rel_path.startswith('..'):
+                # Fallback to default if outside web root
+                url_prefix = "res/nodes" 
+                print(f"Warning: OUTPUT_RES_DIR ({OUTPUT_RES_DIR}) is not under {web_root}. defaulting to /res/nodes/")
+            else:
+                url_prefix = rel_path.replace(os.sep, '/')
+        except ValueError:
+            # Handle cases where paths are on different drives (Windows)
+            url_prefix = "res/nodes"
+
         mac_folder = mac.replace(':', '-')
-        user_data_url = sanitize_url(f"http://{SERVER_IP}/res/nodes/{mac_folder}/")
+        
+        # Construct dynamic URL
+        # Ensure url_prefix doesn't have leading slash for join, but we are constructing URL string
+        # format: http://IP/rel_path/nodes/mac_folder/
+        
+        # Clean up url_prefix to ensure it's valid for URL
+        if url_prefix == '.':
+            url_prefix = ''
+            
+        full_url_path = f"{url_prefix}/nodes/{mac_folder}/"
+        # Remove double slashes just in case
+        full_url_path = full_url_path.replace('//', '/')
+        if full_url_path.startswith('/'):
+            full_url_path = full_url_path[1:]
+            
+        user_data_url = sanitize_url(f"http://{SERVER_IP}/{full_url_path}")
         iso_url = sanitize_url(f"http://{SERVER_IP}/{iso_name}")
         
+        print(f"DEBUG: Mapping User-Data URL for {hostname}:")
+        print(f"  - Output Dir: {OUTPUT_RES_DIR}")
+        print(f"  - Web Root:   {web_root}")
+        print(f"  - Rel Path:   {url_prefix}")
+        print(f"  - Final URL:  {user_data_url}")
+
         entry = f"""
 menuentry "Install {hostname} ({mac})" {{
     set gfxpayload=keep
