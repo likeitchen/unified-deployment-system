@@ -75,24 +75,48 @@ graph TD
 生成的产物将部署到 PXE 服务器的以下标准目录：
 
 **HTTP 服务目录 (`/usr/share/nginx/html`)**
+存放系统安装所需的静态资源、配置文件和 OS 镜像。
+
 ```text
 /usr/share/nginx/html
 ├── res/
-│   ├── nodes/          # 生成的节点配置 (user-data)
-│   ├── bond/           # 网络绑定脚本
-│   ├── nvidia/         # GPU 驱动资源
-│   └── ...
-├── ubuntu-*.iso        # 挂载的 OS 镜像
+│   ├── nodes/              # [核心] 生成的节点配置目录
+│   │   └── <MAC>/          # 按 MAC 地址隔离的节点目录
+│   │       ├── user-data   # Cloud-init 自动化安装配置
+│   │       ├── meta-data   # 实例元数据
+│   │       └── vendor-data # 厂商数据 (空占位，防 404)
+│   ├── build-essential/    # [依赖] 离线编译环境包 (GCC, Make 等)
+│   │   ├── build-essential-22.04.tar.gz
+│   │   └── ...             # 用于在无网环境下编译 NVIDIA 驱动内核模块
+│   ├── nvidia/             # [资源] NVIDIA GPU 驱动安装包 (.run 文件)
+│   ├── cuda/               # [资源] CUDA Toolkit 安装包
+├── ubuntu-*.iso            # [镜像] 挂载的 OS 镜像文件
 └── ...
 ```
 
 **TFTP 服务目录 (`/var/lib/tftpboot`)**
+存放 PXE 引导程序和内核文件，同时支持 UEFI 和 BIOS 两种引导模式。
+
 ```text
 /var/lib/tftpboot
-├── grub.cfg            # 全局引导菜单 (指向各节点的 user-data)
-├── pxelinux.cfg/       # Legacy BIOS 引导配置
-├── ubuntu*/            # 提取的内核文件 (vmlinuz/initrd)
-└── ...
+├── UEFI 引导文件 (推荐)
+│   ├── grubx64.efi         # UEFI 引导加载程序 (GRUB2)
+│   ├── bootx64.efi         # UEFI 默认引导程序
+│   └── grub.cfg            # UEFI 全局引导菜单 (指向各节点的 user-data URL)
+│
+├── Legacy BIOS 引导文件 (兼容)
+│   ├── pxelinux.0          # BIOS 引导加载程序 (Syslinux)
+│   ├── pxelinux.cfg/       # BIOS 引导配置目录
+│   │   └── default         # 默认引导菜单
+│   ├── ldlinux.c32         # Syslinux 核心模块
+│   └── vesamenu.c32        # 图形菜单模块
+│
+└── 内核资源目录
+    ├── ubuntu22044/        # Ubuntu 22.04.4 内核文件
+    │   ├── vmlinuz         # Linux 内核
+    │   └── initrd          # 初始 RAM 磁盘
+    ├── ubuntu24043/        # Ubuntu 24.04.3 内核文件
+    └── ...
 ```
 
 ---

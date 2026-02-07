@@ -16,11 +16,16 @@
 
 1. **Nginx 根目录** (`/usr/share/nginx/html`):
    - 存放 ISO 镜像 (e.g., `ubuntu-22.04.4-live-server-amd64.iso`)
-   - 存放生成的静态资源 (`res/`)
+   - 存放生成的静态资源 (`res/`):
+     - `res/nodes/`: 生成的节点配置
+     - `res/nvidia/`: GPU 驱动
+     - `res/build-essential/`: 离线编译依赖
+     - `res/cuda/`: CUDA Toolkit
 
 2. **TFTP 根目录** (`/var/lib/tftpboot`):
    - 存放内核文件 (`ubuntu22044/vmlinuz` 等)
-   - 存放引导加载程序 (`pxelinux.0`, `grubx64.efi`)
+   - 存放 UEFI 引导文件 (`grubx64.efi`, `grub.cfg`)
+   - 存放 Legacy BIOS 引导文件 (`pxelinux.0`, `pxelinux.cfg/`)
 
 确保运行 `uds.py` 的用户对上述目录具有写入权限。
 
