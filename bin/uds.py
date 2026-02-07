@@ -23,10 +23,10 @@ OUTPUT_TFTP_DIR = "/var/lib/tftpboot"
 # Network Profiles for different hardware models
 NETWORK_PROFILES = {
     'idc1-4090-g12': {
-        'ethernets': ['ens111f0np0', 'ens111f1np1', 'ens121f0np0', 'ens121f1np1'],
+        'ethernets': ['ens111f0', 'ens111f1', 'ens121f0', 'ens121f1'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens111f0np0', 'ens121f0np0'],
+                'interfaces': ['ens111f0', 'ens121f0'],
                 'parameters': {
                     'mode': '802.3ad',
                     'lacp-rate': 'fast',
@@ -37,10 +37,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc1-4090-g13': {
-        'ethernets': ['ens13f0np0', 'ens49f0np0'],
+        'ethernets': ['ens13f0', 'ens49f0'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens13f0np0', 'ens49f0np0'],
+                'interfaces': ['ens13f0', 'ens49f0'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -50,10 +50,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc1-a100': {
-        'ethernets': ['ens81f0np0', 'ens81f1np1'],
+        'ethernets': ['ens81f0', 'ens81f1'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens81f0np0', 'ens81f1np1'],
+                'interfaces': ['ens81f0', 'ens81f1'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -64,10 +64,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc2-4090': {
-        'ethernets': ['ens17f0np0', 'ens20f0np0', 'ens17f1np1', 'ens20f1np1'],
+        'ethernets': ['ens17f0', 'ens20f0', 'ens17f1', 'ens20f1'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens17f0np0', 'ens20f0np0'],
+                'interfaces': ['ens17f0', 'ens20f0'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -76,7 +76,7 @@ NETWORK_PROFILES = {
                 }
             },
             'bond1': {
-                'interfaces': ['ens17f1np1', 'ens20f1np1'],
+                'interfaces': ['ens17f1', 'ens20f1'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -130,8 +130,12 @@ def generate_network_yaml(network_config):
             
         interfaces = bond_data.get('interfaces', [])
         for iface in interfaces:
+            # 自动生成 match/set-name 规则以兼容 npX 后缀
             if iface not in netplan['network']['ethernets']:
-                netplan['network']['ethernets'][iface] = {}
+                netplan['network']['ethernets'][iface] = {
+                    'match': {'name': f"{iface}*"},
+                    'set-name': iface
+                }
             
         bond_def = {
             'interfaces': interfaces,
@@ -263,37 +267,9 @@ def apply_network_profile(node):
 
     # [网卡名称适配逻辑]
     # 用户反馈：不同机型在不同内核/OS版本下网卡名称存在差异 (是否带 npX 后缀)。
-    # 统一策略：Profile 中定义为带后缀的新式命名 (Future-proof)，针对旧 OS/内核进行剥离。
-    
-    should_strip = False
-    os_version = node['os'].get('version', '')
-    
-    if model == 'idc1-4090-g12':
-        # G12: Ubuntu 20.04 (Kernel 5.4) 不带后缀; 22.04 (Kernel 5.15) 及以上带后缀
-        if os_version.startswith('ubuntu20'):
-             should_strip = True
-             
-    elif model == 'idc2-4090':
-        # DC2: Ubuntu 22.04 (Kernel 5.15) 不带后缀; 24.04 (Kernel 6.x) 带后缀
-        if not os_version.startswith('ubuntu24'):
-             should_strip = True
-             
-    if should_strip:
-        print(f"DEBUG: Detected legacy naming scenario for {model} on {os_version}. Stripping 'np' suffixes.")
-        
-        def strip_np(name):
-            # 替换 np0, np1 为空字符串
-            return name.replace('np0', '').replace('np1', '')
-        
-        # 1. Update ethernets list
-        if 'ethernets' in profile:
-            profile['ethernets'] = [strip_np(e) for e in profile['ethernets']]
-            
-        # 2. Update bonds interfaces
-        if 'bonds' in profile:
-            for b_val in profile['bonds'].values():
-                if 'interfaces' in b_val:
-                    b_val['interfaces'] = [strip_np(i) for i in b_val['interfaces']]
+    # 统一策略：Profile 中统一定义为不带后缀的短名称 (如 ens17f0)。
+    # 生成逻辑会自动注入 match: name: ens17f0* 规则，从而同时匹配 ens17f0 和 ens17f0np0。
+    # 因此无需根据 OS 版本进行动态剥离，Profile 保持静态和简洁即可。
 
     net_config = node.setdefault('network', {})
 
@@ -315,7 +291,13 @@ def apply_network_profile(node):
     
     for iface in profile.get('ethernets', []):
         if iface not in net_config['ethernets']:
-            net_config['ethernets'][iface] = {}
+            # Auto-inject match/set-name for npX compatibility
+            # This ensures that whether the kernel names it 'ens17f0' or 'ens17f0np0',
+            # it gets normalized to 'ens17f0' for the bond configuration.
+            net_config['ethernets'][iface] = {
+                'match': {'name': f"{iface}*"},
+                'set-name': iface
+            }
 
     # 4. Merge Bonds
     for bond_name, bond_profile in profile.get('bonds', {}).items():
