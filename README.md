@@ -9,29 +9,60 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 ## 核心特性 (Key Features)
 
 ### 1. 智能配置推断 (Intelligent Inference)
-系统能够根据主机名（Hostname）自动推断硬件架构和配置需求，大幅减少人工维护成本：
 
-#### A. 存储布局 (Storage Layout)
-| 布局模式 | 识别规则 | 磁盘结构 | 适用场景 |
+UDS 的核心优势在于**通过 Hostname 识别硬件与网络架构**。系统会根据主机名的命名规则，自动推断出该节点所属的数据中心（IDC）、机型规格（Model）以及对应的网络/存储模板。
+
+#### A. 多维推断逻辑表
+
+| 维度 | 推断依据 (Hostname Pattern) | 推断结果 | 影响范围 |
 | :--- | :--- | :--- | :--- |
-| **phase1-a100** | Hostname 含 `DC1` & `A100` | `/dev/sda` (Sys) + 4x NVMe (Data) | 一期高性能计算 |
-| **phase1-4090** | Hostname 含 `DC1` & `R4090` | `/dev/sda` (Sys) + `/dev/sdb` (Data) | 一期推理节点 |
-| **phase2-4090** | Hostname 含 `DC2` & `R4090` | `/dev/sda` (Sys) + 2x NVMe (Data) | 二期标准节点 |
+| **IDC 位置** | 包含 `DC1` | **一期 (IDC1)** | 网络拓扑 (单 Bond)、存储策略 |
+| | 包含 `DC2` | **二期 (IDC2)** | 网络拓扑 (双 Bond)、路由策略 |
+| **机型规格** | 包含 `A100` | **高性能训练节点** | NVLink=True, Profile=idc1-a100 |
+| | 包含 `R4090` | **推理节点** | NVLink=False, Profile=idc1/2-4090 |
+| **网络变体** | 显式指定 `variant: g12` | **G12 定制版** | 网卡接口名称 (ens111f0/121f0) |
+| | 默认 (留空) | **G13 标准版** | 网卡接口名称 (ens13f0/49f0) |
 
-#### B. 网络模型 (Network Profiles)
-无需手动填写复杂的网卡名称，系统自动根据机型加载网络模板：
-- **全平台网卡名称兼容 (Universal Compatibility)**：
-    - 针对不同内核版本（如 5.15 vs 6.x）导致网卡名称带后缀（如 `ens17f0` vs `ens17f0np0`）的问题，系统实现了通用的 **Match & Rename** 机制。
-    - 生成的 Netplan 配置会自动注入 `match: name: <iface>*`，并将接口统一重命名为短名称（如 `ens17f0`）。
-    - **优势**：用户只需在 Profile 中维护标准名称，无需关心底层 OS 差异。
-- **Profile 自动匹配**：
-    - `idc1-4090-g12`: `ens111f0np0`, `ens121f0np0` (Bond0)
-    - `idc1-4090-g13`: `ens13f0np0`, `ens49f0np0` (Bond0)
-    - `idc1-a100`: `ens81f0np0`, `ens81f1np1` (Bond0)
-    - `idc2-4090`: `ens17f0`, `ens20f0` (Bond0) + `ens17f1`, `ens20f1` (Bond1)
-- **NVLink 状态推断**：
-    - 包含 `A100` -> **自动开启 (`true`)**
-    - 包含 `4090` -> **自动关闭 (`false`)**
+#### B. 存储布局映射 (Storage Layout)
+
+| 布局模式 | 磁盘结构 | 适用场景 |
+| :--- | :--- | :--- |
+| **phase1-a100** | `/dev/sda` (Sys) + 4x NVMe (Data) | 一期 A100 训练集群 |
+| **phase1-4090** | `/dev/sda` (Sys) + `/dev/sdb` (Data) | 一期 4090 推理集群 |
+| **phase2-4090** | `/dev/sda` (Sys) + 2x NVMe (Data) | 二期 4090 标准节点 |
+
+#### C. 网络接口映射 (Network Profiles)
+
+不同机房和批次的机器，其物理网卡名称（如 `ens17f0` vs `ens13f0`）和组网方式（单 Bond vs 双 Bond）往往不同。UDS 通过 Profile 机制自动适配：
+
+| Profile 名称 | 物理接口 (Short Name) | 组网模式 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **idc1-a100** | `ens81f0`, `ens81f1` | **单平面 (Bond0)** | DC1 A100 |
+| **idc1-4090-g13** | `ens13f0`, `ens49f0` | **单平面 (Bond0)** | DC1 4090 (默认) |
+| **idc1-4090-g12** | `ens111f0`, `ens121f0` | **单平面 (Bond0)** | DC1 4090 (旧款) |
+| **idc2-4090** | Bond0: `ens17f0`, `ens20f0`<br>Bond1: `ens17f1`, `ens20f1` | **双平面 (Bond0+Bond1)**<br>Bond0=业务, Bond1=存储 | DC2 4090 |
+
+> **注意**：得益于系统的**通用兼容性设计**，上述表中的接口名称（如 `ens17f0`）是**逻辑名称**。即便底层硬件识别为 `ens17f0np0`，系统也会自动将其标准化为不带后缀的形式。
+
+### 2. 自动化 Inventory 管理
+
+为了解决手动编辑 `nodes.yaml` 的繁琐，UDS 提供了 Excel 导入工具，支持从采购清单直接生成配置。
+
+- **脚本位置**: `bin/excel_to_nodes.py`
+- **主要功能**:
+    - **自动转换**: 将运维人员熟悉的 Excel 表格转换为系统可识别的 `nodes.yaml`。
+    - **模板生成**: 支持一键生成包含所有配置项（包括 `bond1_routes`, `nvidia_version` 等）的标准化 Excel 模板。
+    - **智能默认值**: 自动填充 OS 版本、GPU 驱动版本等默认值，减少填写工作量。
+
+**Excel 模板字段说明**:
+| 字段名 | 说明 | 示例 |
+| :--- | :--- | :--- |
+| `hostname` | **核心字段**，用于触发智能推断逻辑 | `XJ-DC1-A100-001` |
+| `variant` | 网络变体 (G12/G13)，留空则使用默认值 | `g12` 或 (空) |
+| `bond1_enabled` | 是否启用 Bond1 (DC2 专用) | `true` / `false` |
+| `bond1_routes` | Bond1 静态路由，支持多条 (逗号分隔) | `10.2.21.128/26 via 10.2.21.62` |
+| `nvidia_version` | 指定 NVIDIA 驱动版本 | `575` |
+| `nvlink` | 强制开启/关闭 NVLink (覆盖推断结果) | `true` / `false` |
 
 ### 3. 动态模板引擎
 使用 Jinja2 模板技术，结合**严谨的 YAML 生成策略**（无锚点/无别名），确保生成的 `user-data` 100% 兼容 Cloud-init。
@@ -39,12 +70,37 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 - **网络自动化**：自动生成复杂的 Bond/VLAN/Route 配置（Netplan）。
 - **GPU 驱动集成**：安装过程中自动注入 NVIDIA 驱动、CUDA 和 Fabric Manager。
 
-### 3. 极简配置管理
-所有节点信息统一维护在 `conf/nodes.yaml` 中，支持：
-- **结构化网络配置**：清晰区分 `bond0` (业务) 和 `bond1` (存储/管理)。
-- **MAC 地址绑定**
-- **操作系统版本选择**
-- **Root 密码加密策略**
+### 4. 企业级最佳实践与疑难攻坚
+
+#### 全平台网卡名称兼容 (Universal Network Interface Compatibility)
+在异构数据中心中，不同 OS 内核版本（如 Ubuntu 5.15 vs 6.x）会导致网卡接口名称不一致（例如 `ens17f0` vs `ens17f0np0`）。
+UDS 通过底层的 **Match & Rename** 机制彻底屏蔽了这一差异：
+- **实现原理**：系统自动为每个物理接口生成 `match: name: <iface>*` 规则，并强制执行 `set-name: <iface>`。
+- **效果**：无论底层识别为 `ens17f0np0` 还是 `ens17f0`，系统内部均统一为短名称。
+- **价值**：用户仅需维护一份标准的 Profile，无需为不同 OS 版本维护多套网络配置。
+
+#### 自动化 Boot Order 修复
+针对 **Ubuntu 20.04.6** 等特定版本在 Autoinstall 完成后会错误地修改 BIOS Boot Order（导致无限循环 PXE 启动）的问题，UDS 内置了自动修复机制：
+- **自动检测**：系统识别特定 OS 版本。
+- **自动修复**：在 `late-commands` 阶段注入 `fix_boot_order.sh` 脚本，强制恢复正确的硬盘启动优先级。
+
+---
+
+## 业内竞品对比分析 (Comparison)
+
+为什么选择 UDS 而不是 MAAS 或 Ironic？
+
+| 维度 | UDS (Unified Deployment System) | MAAS (Canonical) | Ironic (OpenStack) | Digital Rebar |
+| :--- | :--- | :--- | :--- | :--- |
+| **定位** | **轻量级配置引擎** | 全生命周期管理平台 | 云平台裸金属组件 | 基础设施流水线平台 |
+| **架构复杂度** | **极低** (无数据库/无守护进程) | 高 (PostgreSQL/Regiond/Rackd) | 极高 (依赖 OpenStack 组件群) | 中 (Golang 单二进制) |
+| **配置方式** | **Config as Code (YAML/Excel)** | Web UI / API | API / CLI | CLI / IaC |
+| **网络管理** | 依赖外部 DHCP，专注于生成配置 | 内置 DHCP/DNS/IPAM (强管控) | 依赖 Neutron | 内置 DHCP |
+| **适用场景** | **中小规模 (100-2000台)**<br>存量网络环境、追求极致交付效率 | 大规模、从零构建网络环境 | 私有云平台建设 | 复杂的异构硬件流水线 |
+| **优势** | 部署快、修改逻辑简单 (Python)、无状态 | 官方支持好、功能全 | 租户隔离能力强 | 流程编排能力强 |
+| **劣势** | 无状态管理 (需配合监控)、无 Web UI | 系统重、黑盒、排错难 | 部署运维极难 | 商业版昂贵 |
+
+**总结**：UDS 适合那些**已有网络基础设施**（如已有 DHCP/交换机配置），只需要一个**快速、稳定、可定制**的工具来批量把操作系统和驱动装好的团队。
 
 ---
 
@@ -53,11 +109,14 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 ```mermaid
 graph TD
     A[conf/nodes.yaml] -->|Input| B(bin/uds.py)
+    A1[Excel Inventory] -->|Import| A
     C[templates/user-data.template] -->|Template| B
-    B -->|Inference| B1{Model/Storage/Network Profile}
-    B1 -->|Hydrate| B2[Full Config]
-    B2 -->|Generate| D[res/nodes/MAC/user-data]
-    B2 -->|Generate| E[tftp/grub.cfg]
+    B -->|Inference| B1{Hostname Inference Engine}
+    B1 -->|Match| B2[Network Profile (DC1/DC2/G12)]
+    B1 -->|Match| B3[Storage Layout (A100/4090)]
+    B2 & B3 -->|Hydrate| B4[Full Config]
+    B4 -->|Generate| D[res/nodes/MAC/user-data]
+    B4 -->|Generate| E[tftp/grub.cfg]
     F[Bare Metal Node] -->|PXE Boot| E
     F -->|HTTP Request| D
 ```
@@ -65,14 +124,14 @@ graph TD
 ### 目录结构 (Directory Structure)
 
 #### 1. 源码结构 (Source Code)
-- `bin/`: 核心生成脚本 (`uds.py`)
-- `conf/`: 节点配置文件 (`nodes.yaml`)
-- `templates/`: Autoinstall 模板 (`user-data.template`, `grub.cfg` 等)
+- `bin/`: 核心程序
+    - `uds.py`: 主生成逻辑
+    - `excel_to_nodes.py`: Excel 导入工具
+- `conf/`: 配置文件 (`nodes.yaml`)
+- `templates/`: Autoinstall 模板
 - `res/`: 静态资源构建目录
-- `tftp/`: TFTP 引导文件构建目录
 
 #### 2. 后端部署结构 (Backend Deployment)
-生成的产物将部署到 PXE 服务器的以下标准目录：
 
 **HTTP 服务目录 (`/usr/share/nginx/html`)**
 存放系统安装所需的静态资源、配置文件和 OS 镜像。
@@ -121,7 +180,7 @@ graph TD
 
 ---
 
-## 配置参考 (Configuration Reference)
+## 配置文件示例 (Configuration Example)
 
 ### nodes.yaml 极简示例
 
@@ -152,4 +211,4 @@ nodes:
 
 ## 快速开始
 
-请参阅 [QUICKSTART.md](./QUICKSTART.md) 获取详细的操作指南。
+请参阅 [QUICKSTART.md](./QUICKSTART.md) 获取详细的操作指南，包括 Excel 工具的使用方法。

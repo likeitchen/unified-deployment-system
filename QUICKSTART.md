@@ -31,6 +31,28 @@
 
 ---
 
+## 自动化 Inventory 管理 (Excel Import)
+
+针对大规模批量上架场景，建议使用 Excel 工具快速生成配置文件。
+
+### 1. 极速上手
+```bash
+# 1. 生成模板 (含示例数据和详细备注)
+python bin/excel_to_nodes.py --template
+
+# 2. 编辑 inventory_template.xlsx (填入 MAC/IP/Hostname)
+
+# 3. 转换生成 yaml
+python bin/excel_to_nodes.py -i inventory_template.xlsx -o conf/nodes.yaml
+```
+
+### 2. 关键列填写指南
+- **Variant**: 仅针对 DC1 4090 机型。留空=G13(默认), 填`g12`=旧款网卡。
+- **Bond1**: DC2 节点需填 `bond1_enabled=true` 并填写 IP/路由；DC1 节点留空即可。
+- **NVLink**: 通常留空自动推断(A100=开, 4090=关)；如需强制干预可填 `true/false`。
+
+---
+
 ## 5 分钟上手
 
 ### 1. 配置节点信息 (极简模式)
