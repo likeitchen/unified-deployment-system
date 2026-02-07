@@ -20,6 +20,10 @@ UDS 是一个专为大规模异构数据中心设计的自动化部署系统。�
 
 #### B. 网络模型 (Network Profiles)
 无需手动填写复杂的网卡名称，系统自动根据机型加载网络模板：
+- **全平台网卡名称兼容 (Universal Compatibility)**：
+    - 针对不同内核版本（如 5.15 vs 6.x）导致网卡名称带后缀（如 `ens17f0` vs `ens17f0np0`）的问题，系统实现了通用的 **Match & Rename** 机制。
+    - 生成的 Netplan 配置会自动注入 `match: name: <iface>*`，并将接口统一重命名为短名称（如 `ens17f0`）。
+    - **优势**：用户只需在 Profile 中维护标准名称，无需关心底层 OS 差异。
 - **Profile 自动匹配**：
     - `idc1-4090-g12`: `ens111f0np0`, `ens121f0np0` (Bond0)
     - `idc1-4090-g13`: `ens13f0np0`, `ens49f0np0` (Bond0)
@@ -58,13 +62,38 @@ graph TD
     F -->|HTTP Request| D
 ```
 
-### 目录结构
+### 目录结构 (Directory Structure)
+
+#### 1. 源码结构 (Source Code)
 - `bin/`: 核心生成脚本 (`uds.py`)
 - `conf/`: 节点配置文件 (`nodes.yaml`)
 - `templates/`: Autoinstall 模板 (`user-data.template`, `grub.cfg` 等)
-- `res/`: 生成的 HTTP 资源目录（包含 `user-data`）
-- `tftp/`: 生成的 TFTP 引导文件
-- `os_init.sh`: 系统初始化脚本（驱动安装等）
+- `res/`: 静态资源构建目录
+- `tftp/`: TFTP 引导文件构建目录
+
+#### 2. 后端部署结构 (Backend Deployment)
+生成的产物将部署到 PXE 服务器的以下标准目录：
+
+**HTTP 服务目录 (`/usr/share/nginx/html`)**
+```text
+/usr/share/nginx/html
+├── res/
+│   ├── nodes/          # 生成的节点配置 (user-data)
+│   ├── bond/           # 网络绑定脚本
+│   ├── nvidia/         # GPU 驱动资源
+│   └── ...
+├── ubuntu-*.iso        # 挂载的 OS 镜像
+└── ...
+```
+
+**TFTP 服务目录 (`/var/lib/tftpboot`)**
+```text
+/var/lib/tftpboot
+├── grub.cfg            # 全局引导菜单 (指向各节点的 user-data)
+├── pxelinux.cfg/       # Legacy BIOS 引导配置
+├── ubuntu*/            # 提取的内核文件 (vmlinuz/initrd)
+└── ...
+```
 
 ---
 

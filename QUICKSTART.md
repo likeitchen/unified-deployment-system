@@ -11,6 +11,21 @@
 
 ---
 
+## 后端目录准备 (Backend Setup)
+在生产环境中运行生成器前，请确保 PXE 服务器已建立如下标准目录结构：
+
+1. **Nginx 根目录** (`/usr/share/nginx/html`):
+   - 存放 ISO 镜像 (e.g., `ubuntu-22.04.4-live-server-amd64.iso`)
+   - 存放生成的静态资源 (`res/`)
+
+2. **TFTP 根目录** (`/var/lib/tftpboot`):
+   - 存放内核文件 (`ubuntu22044/vmlinuz` 等)
+   - 存放引导加载程序 (`pxelinux.0`, `grubx64.efi`)
+
+确保运行 `uds.py` 的用户对上述目录具有写入权限。
+
+---
+
 ## 5 分钟上手
 
 ### 1. 配置节点信息 (极简模式)
@@ -146,7 +161,7 @@ cat output/res/nodes/00-11-22-33-44-55/user-data
   - A: 路由注入是绑定在 `Network Profile` 中的。确保你的节点被正确识别为 `idc2-4090` 模型。
 
 - **Q: 安装过程中报错 YAML 解析错误？**
-  - A: 我们已升级生成器，强制禁用 YAML 锚点/别名。请确保使用最新的 `bin/pxe_gen.py` 生成配置。
+  - A: 我们已升级生成器，强制禁用 YAML 锚点/别名。请确保使用最新的 `bin/uds.py` 生成配置。
 
 - **Q: 自动安装被中断，进入语言选择界面？**
   - A: 通常是因为 `user-data` 文件无法访问 (404 Error)。请检查 Nginx 日志，并确保使用了最新的 `uds.py`，它能自动根据 `--output-res-dir` 生成正确的 URL 路径。
