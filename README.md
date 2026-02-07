@@ -108,16 +108,17 @@ UDS 通过底层的 **Match & Rename** 机制彻底屏蔽了这一差异：
 
 ```mermaid
 graph TD
-    A[conf/nodes.yaml] -->|Input| B(bin/uds.py)
-    A1[Excel Inventory] -->|Import| A
-    C[templates/user-data.template] -->|Template| B
-    B -->|Inference| B1{Hostname Inference Engine}
-    B1 -->|Match| B2[Network Profile (DC1/DC2/G12)]
-    B1 -->|Match| B3[Storage Layout (A100/4090)]
-    B2 & B3 -->|Hydrate| B4[Full Config]
-    B4 -->|Generate| D[res/nodes/MAC/user-data]
-    B4 -->|Generate| E[tftp/grub.cfg]
-    F[Bare Metal Node] -->|PXE Boot| E
+    A["conf/nodes.yaml"] -->|Input| B("bin/uds.py")
+    A1["Excel Inventory"] -->|Import| A
+    C["templates/user-data.template"] -->|Template| B
+    B -->|Inference| B1{"Hostname Inference Engine"}
+    B1 -->|Match| B2["Network Profile (DC1/DC2/G12)"]
+    B1 -->|Match| B3["Storage Layout (A100/4090)"]
+    B2 -->|Hydrate| B4["Full Config"]
+    B3 -->|Hydrate| B4
+    B4 -->|Generate| D["res/nodes/MAC/user-data"]
+    B4 -->|Generate| E["tftp/grub.cfg"]
+    F["Bare Metal Node"] -->|PXE Boot| E
     F -->|HTTP Request| D
 ```
 
