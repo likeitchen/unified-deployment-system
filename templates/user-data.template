@@ -170,7 +170,6 @@ autoinstall:
   late-commands:
     # 1. 系统初始化 (驱动安装等)
     - curtin in-target --target=/target -- wget -P /home/user/ {{RES_URL}}/4090/os_init.sh
-    # 补充依赖：Minimal 镜像缺失编译工具，会导致 NVIDIA 驱动编译失败 (尤其是 20.04 mini / 24.04)
     - curtin in-target --target=/target -- echo "Install GPU Drivers..."
     - curtin in-target --target=/target -- bash -c 'NVIDIA_VERSION={{NVIDIA_VERSION}} CUDA_VERSION={{CUDA_VERSION}} INSTALL_FABRIC_MANAGER={{NVLINK}} INSTALL_CUDNN=false bash /home/user/os_init.sh'
     - curtin in-target --target=/target -- sed -i.bak 's/^#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
