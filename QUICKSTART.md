@@ -4,7 +4,7 @@
 
 ## 前置要求
 - Python 3.10+
-- 依赖库：Jinja2、PyYAML、passlib（生成器）；pandas、openpyxl（Excel 工具）
+- 依赖库：Jinja2、PyYAML（生成器）；pandas、openpyxl（Excel 工具）
   ```bash
   python3 -m venv .venv
   source .venv/bin/activate

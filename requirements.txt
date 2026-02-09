@@ -1,5 +1,4 @@
 PyYAML
 Jinja2
-passlib
 pandas
 openpyxl

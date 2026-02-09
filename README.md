@@ -33,7 +33,11 @@ UDS 的核心优势在于**通过 Hostname 识别硬件与网络架构**。系�
 
 #### C. 网络接口映射 (Network Profiles)
 
-**通俗易懂的特性讲解：为什么需要屏蔽底层差异？**
+**核心设计：配置与代码分离 (Configuration as Code)**
+
+UDS 遵循**开源与通用性**的设计原则，将网络拓扑定义从代码中完全剥离。所有硬件机型的网络配置文件均存放在 `conf/profiles.yaml` 中。
+
+**为什么需要屏蔽底层差异？**
 
 在企业级数据中心中，硬件和操作系统版本的迭代会导致底层设备名称出现“混乱”。根据实际业务场景，我们面临以下三种情况：
 
@@ -43,23 +47,22 @@ UDS 的核心优势在于**通过 Hostname 识别硬件与网络架构**。系�
 
 如果按照传统方式，运维人员需要维护三套不同的网络配置文件，极易出错。
 
-**UDS 的解决方案：企业最佳实践**
+**UDS 的解决方案：**
 
-UDS 遵循**“屏蔽差异，统一标准”**的最佳实践，在软件层面构建了一个抽象层。
-无论底层识别出什么名字（`ens17f0`, `ens17f0np0`, 甚至 `ens17f0v1`），UDS 都会通过**通配符匹配 (`match: name: ens17f0*`)** 这一“万能钥匙”将其捕获，并强制**重命名 (`set-name: ens17f0`)** 为统一的标准名称。
+1.  **Profiles 抽象 (`conf/profiles.yaml`)**：在 YAML 中定义准确的硬件网络拓扑。支持为不同机型（如 `idc1-a100` 或 `idc2-4090`）定义不同的物理接口名称。
+2.  **统一命名策略 (`network_unified_naming`)**：
+    - **False (默认/推荐)**：严格遵循 Profile 定义。这是最稳健、最“开源友好”的方式。Profile 写什么，配置就生成什么。
+    - **True (兼容模式)**：启用自动规范化。无论底层识别出什么名字（`ens17f0`, `ens17f0np0`），UDS 都会通过 **Match & Rename** 机制将其统一为短名称。适用于同一硬件在不同内核版本下名称不一致的场景。
 
-**效果**：运维人员在编写配置时，**完全不需要关心**当前的 OS 版本是 20.04 还是 24.04，也不用管是几期硬件，统一写简短的 `ens17f0` 即可。
-
-**可控性**：默认启用统一命名（`network_unified_naming: true`）。如需保留硬件原生名称，可在 `nodes.yaml` 中设置 `network_unified_naming: false`（支持单节点或 `global_config` 级别），此时将按 Profile 原始名称生成配置，不注入 `match/set-name` 规则。
+**可控性**：默认策略为 `false`（显式优于隐式）。如需开启兼容模式，可在 `nodes.yaml` 中设置 `network_unified_naming: true`。
 
 | Profile 名称 | 统一逻辑接口 (Standard) | 底层物理接口 (Raw Examples) | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| **idc1-a100** | `ens81f0`, `ens81f1` | `ens81f0np0`, `ens81f1np0` | DC1 A100 |
-| **idc1-4090-g13** | `ens13f0`, `ens49f0` | `ens13f0np0`, `ens49f0np0` | DC1 4090 (默认) |
-| **idc1-4090-g12** | `ens111f0`, `ens121f0` | `ens111f0np0`, `ens121f0np0` | DC1 4090 (旧款) |
-| **idc2-4090** | Bond0: `ens17f0`, `ens20f0`<br>Bond1: `ens17f1`, `ens20f1` | `ens17f0`/`ens20f0`（内核高于6.x或者24.04带 `npX` 后缀） | DC2 4090 |
+| **idc1-a100** | `ens81f0np0`, `ens81f1np0` | `ens81f0np0`, `ens81f1np0` | DC1 A100 (保留 npX) |
+| **idc1-4090-g13** | `ens13f0np0`, `ens49f0np0` | `ens13f0np0`, `ens49f0np0` | DC1 4090 (默认) |
+| **idc2-4090** | Bond0: `ens17f0`, `ens20f0`<br>Bond1: `ens17f1`, `ens20f1` | `ens17f0`/`ens20f0` | DC2 4090 (短名称) |
 
-> **总结**：程序自动处理了所有复杂性。您只要符合企业命名规范，剩下的交给 UDS。
+> **总结**：程序自动处理了复杂性，同时保留了极高的灵活性。您只需修改 `conf/profiles.yaml` 即可适配任意新硬件。
 
 ### 2. 自动化 Inventory 管理
 
@@ -153,7 +156,9 @@ graph TD
 - `bin/`: 核心程序
     - `uds.py`: 主生成逻辑
     - `excel_to_nodes.py`: Excel 导入工具
-- `conf/`: 配置文件 (`nodes.yaml`)
+- `conf/`: 配置文件目录
+    - `nodes.yaml`: 节点信息与业务配置
+    - `profiles.yaml`: 硬件网络拓扑定义 (可扩展)
 - `templates/`: Autoinstall 模板
 - `res/`: 静态资源构建目录
 

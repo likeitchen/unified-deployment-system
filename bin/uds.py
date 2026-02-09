@@ -22,73 +22,22 @@ TEMPLATE_DIR = os.path.join(PROJECT_ROOT, 'templates')
 OUTPUT_RES_DIR = "/usr/share/nginx/html/res"
 OUTPUT_TFTP_DIR = "/var/lib/tftpboot"
 
-# 不同硬件机型的网络配置文件 (Profiles)
-NETWORK_PROFILES = {
-    'idc1-4090-g12': {
-        'ethernets': ['ens111f0np0', 'ens111f1np0', 'ens121f0np0', 'ens121f1np0'],
-        'bonds': {
-            'bond0': {
-                'interfaces': ['ens111f0np0', 'ens121f0np0'],
-                'parameters': {
-                    'mode': '802.3ad',
-                    'lacp-rate': 'fast',
-                    'mii-monitor-interval': 100,
-                    'transmit-hash-policy': 'layer3+4'
-                }
-            }
-        }
-    },
-    'idc1-4090-g13': {
-        'ethernets': ['ens13f0np0', 'ens49f0np0'],
-        'bonds': {
-            'bond0': {
-                'interfaces': ['ens13f0np0', 'ens49f0np0'],
-                'parameters': {
-                     'mode': '802.3ad',
-                     'lacp-rate': 'fast',
-                     'transmit-hash-policy': 'layer3+4'
-                }
-            }
-        }
-    },
-    'idc1-a100': {
-        'ethernets': ['ens81f0np0', 'ens81f1np0'],
-        'bonds': {
-            'bond0': {
-                'interfaces': ['ens81f0np0', 'ens81f1np0'],
-                'parameters': {
-                     'mode': '802.3ad',
-                     'lacp-rate': 'fast',
-                     'mii-monitor-interval': 100,
-                     'transmit-hash-policy': 'layer3+4'
-                }
-            }
-        }
-    },
-    'idc2-4090': {
-        'ethernets': ['ens17f0', 'ens20f0', 'ens17f1', 'ens20f1'],
-        'bonds': {
-            'bond0': {
-                'interfaces': ['ens17f0', 'ens20f0'],
-                'parameters': {
-                     'mode': '802.3ad',
-                     'lacp-rate': 'fast',
-                     'mii-monitor-interval': 100,
-                     'transmit-hash-policy': 'layer3+4'
-                }
-            },
-            'bond1': {
-                'interfaces': ['ens17f1', 'ens20f1'],
-                'parameters': {
-                     'mode': '802.3ad',
-                     'lacp-rate': 'fast',
-                     'mii-monitor-interval': 100,
-                     'transmit-hash-policy': 'layer3+4'
-                }
-            }
-        }
-    }
-}
+CONF_DIR = os.path.join(PROJECT_ROOT, 'conf')
+
+def load_network_profiles():
+    profiles_path = os.path.join(CONF_DIR, 'profiles.yaml')
+    if not os.path.exists(profiles_path):
+        print(f"Warning: Profiles file not found at {profiles_path}")
+        return {}
+    try:
+        with open(profiles_path, 'r', encoding='utf-8') as f:
+            return yaml.safe_load(f) or {}
+    except Exception as e:
+        print(f"Error loading profiles: {e}")
+        return {}
+
+# Load profiles at module level or on demand
+NETWORK_PROFILES = load_network_profiles()
 
 DEFAULT_NAMESERVERS = ["223.5.5.5", "223.6.6.6"]
 
@@ -269,10 +218,18 @@ def apply_network_profile(node):
 
     # [网卡名称适配逻辑]
     # 用户反馈：不同机型在不同内核/OS版本下网卡名称存在差异 (是否带 npX 后缀)。
-    # 策略控制：通过 network_unified_naming 变量控制 (Default: True)。
-    # True:  强制使用短名称 (ens17f0)，自动注入 match: ens17f0* 规则，屏蔽 npX 差异。
-    # False: 严格遵循 Profile 定义的名称 (通常为硬件原生名称，如 ens111f0np0)。
-    unified_naming = node.get('network_unified_naming', True)
+    # 策略控制：通过 network_unified_naming 变量控制。
+    # 
+    # 为了保持开源项目的通用性，避免在代码中硬编码特定环境的逻辑 (如 Phase 1/Phase 2)。
+    # 推荐做法是：在 profiles.yaml 中定义准确的接口名称。
+    # 如果遇到同一硬件在不同 OS 版本下名称不一致的情况，可以使用 network_unified_naming: true
+    # 来强制剥离 npX 后缀，实现跨版本兼容。
+    
+    # 默认策略: 关闭统一命名，严格遵循 Profile 定义 (显式优于隐式)
+    default_unified_naming = False
+    
+    # 用户可显式开启
+    unified_naming = node.get('network_unified_naming', default_unified_naming)
 
     if unified_naming:
         # [预处理 Profile] 转换为统一短名称模式
@@ -305,27 +262,7 @@ def apply_network_profile(node):
             if k in net_config:
                 net_config['bond0'][k] = net_config.pop(k)
 
-    # 3. 合并以太网接口
-    if 'ethernets' not in net_config:
-        net_config['ethernets'] = {}
-    
-    for iface in profile.get('ethernets', []):
-        if iface not in net_config['ethernets']:
-            if unified_naming:
-                # [模式 A] 统一命名
-                # iface 已经是短名称 (e.g. ens111f0)
-                # 注入 match 规则以匹配 ens111f0 或 ens111f0np0
-                net_config['ethernets'][iface] = {
-                    'match': {'name': f"{iface}*"},
-                    'set-name': iface
-                }
-            else:
-                # [模式 B] 原始命名
-                # iface 是 Profile 中的原始名称 (e.g. ens111f0np0)
-                # 不进行重命名，假设硬件名称与 Profile 完全一致
-                net_config['ethernets'][iface] = {}
-
-    # 4. 合并 Bond 配置
+    # 4. 合并 Bond 配置 (先处理 Bond 以便知道哪些接口被使用)
     for bond_name, bond_profile in profile.get('bonds', {}).items():
         # 如果节点配置中不存在 bond，则确保创建它 (以承载接口/参数)
         # 如果用户未定义，我们假设 enabled=True，因为 Profile 规定了它。
@@ -360,6 +297,36 @@ def apply_network_profile(node):
         # 仅在配置了 IP (意味着三层使用) 且缺少 nameservers 时注入
         if 'ip' in bond_config and 'nameservers' not in bond_config:
              bond_config['nameservers'] = DEFAULT_NAMESERVERS
+
+    # 3. 合并以太网接口 (仅合并已被 Bond 使用或用户显式定义的接口)
+    if 'ethernets' not in net_config:
+        net_config['ethernets'] = {}
+
+    # 收集所有 Bond 使用的接口
+    used_interfaces = set()
+    for bond_cfg in net_config.get('bonds', {}).values():
+        used_interfaces.update(bond_cfg.get('interfaces', []))
+    
+    for iface in profile.get('ethernets', []):
+        is_used = iface in used_interfaces
+        is_user_defined = iface in net_config['ethernets']
+
+        # 仅当接口被引用或用户显式定义时才添加到配置中
+        if is_used or is_user_defined:
+            if iface not in net_config['ethernets']:
+                if unified_naming:
+                    # [模式 A] 统一命名
+                    # iface 已经是短名称 (e.g. ens111f0)
+                    # 注入 match 规则以匹配 ens111f0 或 ens111f0np0
+                    net_config['ethernets'][iface] = {
+                        'match': {'name': f"{iface}*"},
+                        'set-name': iface
+                    }
+                else:
+                    # [模式 B] 原始命名
+                    # iface 是 Profile 中的原始名称 (e.g. ens111f0np0)
+                    # 不进行重命名，假设硬件名称与 Profile 完全一致
+                    net_config['ethernets'][iface] = {}
 
 def generate_min_network_yaml(iface_name: str):
     netplan = {

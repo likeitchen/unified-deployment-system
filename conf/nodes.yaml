@@ -48,7 +48,10 @@ global_config:
   #   - 系统将直接使用 Profile 中定义的接口名称，不进行重命名。
   #   - 风险: 如果 Profile 定义为 ens17f0 但硬件识别为 ens17f0np0，会导致网卡匹配失败。
   #   - 场景: 仅在需要严格区分 np0/np1 物理口，或 Profile 已精确匹配硬件名称时使用。
-  network_unified_naming: true
+  #
+  # 默认为 false。请优先确保 conf/profiles.yaml 中的接口名称准确匹配硬件/OS。
+  # 仅当存在跨 OS 版本兼容性问题 (如同一硬件在不同内核下名称不一致) 时开启此选项。
+  network_unified_naming: false
 
 nodes:
   # ----------------------------------------------------------------------------

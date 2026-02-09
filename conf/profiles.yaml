@@ -1,0 +1,73 @@
+idc1-4090-g12:
+  ethernets:
+    - ens111f0np0
+    - ens111f1np1
+    - ens121f0np0
+    - ens121f1np1
+  bonds:
+    bond0:
+      interfaces:
+        - ens111f0np0
+        - ens121f0np0
+      parameters:
+        mode: 802.3ad
+        lacp-rate: fast
+        mii-monitor-interval: 100
+        transmit-hash-policy: layer3+4
+
+idc1-4090-g13:
+  ethernets:
+    - ens13f0np0
+    - ens13f1np1
+    - ens49f0np0
+    - ens49f1np1
+  bonds:
+    bond0:
+      interfaces:
+        - ens13f0np0
+        - ens49f0np0
+      parameters:
+        mode: 802.3ad
+        lacp-rate: fast
+        transmit-hash-policy: layer3+4
+
+idc1-a100:
+  ethernets:
+    - ens81f0np0
+    - ens81f1np1
+  bonds:
+    bond0:
+      interfaces:
+        - ens81f0np0
+        - ens81f1np1
+      parameters:
+        mode: 802.3ad
+        lacp-rate: fast
+        mii-monitor-interval: 100
+        transmit-hash-policy: layer3+4
+
+idc2-4090:
+  ethernets:
+    - ens17f0
+    - ens20f0
+    - ens17f1
+    - ens20f1
+  bonds:
+    bond0:
+      interfaces:
+        - ens17f0
+        - ens20f0
+      parameters:
+        mode: 802.3ad
+        lacp-rate: fast
+        mii-monitor-interval: 100
+        transmit-hash-policy: layer3+4
+    bond1:
+      interfaces:
+        - ens17f1
+        - ens20f1
+      parameters:
+        mode: 802.3ad
+        lacp-rate: fast
+        mii-monitor-interval: 100
+        transmit-hash-policy: layer3+4

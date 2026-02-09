@@ -9,7 +9,7 @@ try:
 except ImportError:
     print("Error: 'pandas' module not found.")
     print("Please install required dependencies:")
-    print("  pip install pandas openpyxl pyyaml")
+    print("  pip install -r requirements.txt")
     sys.exit(1)
 
 def generate_template(output_path):
