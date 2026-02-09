@@ -5,6 +5,7 @@ import argparse
 from jinja2 import Template
 import base64
 import copy
+import re
 
 class NoAliasDumper(yaml.SafeDumper):
     def ignore_aliases(self, data):
@@ -24,10 +25,10 @@ OUTPUT_TFTP_DIR = "/var/lib/tftpboot"
 # 不同硬件机型的网络配置文件 (Profiles)
 NETWORK_PROFILES = {
     'idc1-4090-g12': {
-        'ethernets': ['ens111f0', 'ens111f1', 'ens121f0', 'ens121f1'],
+        'ethernets': ['ens111f0np0', 'ens111f1np0', 'ens121f0np0', 'ens121f1np0'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens111f0', 'ens121f0'],
+                'interfaces': ['ens111f0np0', 'ens121f0np0'],
                 'parameters': {
                     'mode': '802.3ad',
                     'lacp-rate': 'fast',
@@ -38,10 +39,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc1-4090-g13': {
-        'ethernets': ['ens13f0', 'ens49f0'],
+        'ethernets': ['ens13f0np0', 'ens49f0np0'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens13f0', 'ens49f0'],
+                'interfaces': ['ens13f0np0', 'ens49f0np0'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -51,10 +52,10 @@ NETWORK_PROFILES = {
         }
     },
     'idc1-a100': {
-        'ethernets': ['ens81f0', 'ens81f1'],
+        'ethernets': ['ens81f0np0', 'ens81f1np0'],
         'bonds': {
             'bond0': {
-                'interfaces': ['ens81f0', 'ens81f1'],
+                'interfaces': ['ens81f0np0', 'ens81f1np0'],
                 'parameters': {
                      'mode': '802.3ad',
                      'lacp-rate': 'fast',
@@ -268,9 +269,27 @@ def apply_network_profile(node):
 
     # [网卡名称适配逻辑]
     # 用户反馈：不同机型在不同内核/OS版本下网卡名称存在差异 (是否带 npX 后缀)。
-    # 统一策略：Profile 中统一定义为不带后缀的短名称 (如 ens17f0)。
-    # 生成逻辑会自动注入 match: name: ens17f0* 规则，从而同时匹配 ens17f0 和 ens17f0np0。
-    # 因此无需根据 OS 版本进行动态剥离，Profile 保持静态和简洁即可。
+    # 策略控制：通过 network_unified_naming 变量控制 (Default: True)。
+    # True:  强制使用短名称 (ens17f0)，自动注入 match: ens17f0* 规则，屏蔽 npX 差异。
+    # False: 严格遵循 Profile 定义的名称 (通常为硬件原生名称，如 ens111f0np0)。
+    unified_naming = node.get('network_unified_naming', True)
+
+    if unified_naming:
+        # [预处理 Profile] 转换为统一短名称模式
+        # 遍历 ethernets 和 bonds，将所有带 npX 的名称剥离后缀
+        new_ethernets = []
+        for iface in profile.get('ethernets', []):
+            short_name = re.sub(r'np\d+$', '', iface)
+            if short_name not in new_ethernets:
+                new_ethernets.append(short_name)
+        profile['ethernets'] = new_ethernets
+
+        for bond_name, bond_data in profile.get('bonds', {}).items():
+            new_interfaces = []
+            for iface in bond_data.get('interfaces', []):
+                short_name = re.sub(r'np\d+$', '', iface)
+                new_interfaces.append(short_name)
+            bond_data['interfaces'] = new_interfaces
 
     net_config = node.setdefault('network', {})
 
@@ -292,13 +311,19 @@ def apply_network_profile(node):
     
     for iface in profile.get('ethernets', []):
         if iface not in net_config['ethernets']:
-            # 自动注入 match/set-name 以兼容 npX
-            # 这确保无论内核将其命名为 'ens17f0' 还是 'ens17f0np0',
-            # 它都会被规范化为 'ens17f0' 用于 bond 配置。
-            net_config['ethernets'][iface] = {
-                'match': {'name': f"{iface}*"},
-                'set-name': iface
-            }
+            if unified_naming:
+                # [模式 A] 统一命名
+                # iface 已经是短名称 (e.g. ens111f0)
+                # 注入 match 规则以匹配 ens111f0 或 ens111f0np0
+                net_config['ethernets'][iface] = {
+                    'match': {'name': f"{iface}*"},
+                    'set-name': iface
+                }
+            else:
+                # [模式 B] 原始命名
+                # iface 是 Profile 中的原始名称 (e.g. ens111f0np0)
+                # 不进行重命名，假设硬件名称与 Profile 完全一致
+                net_config['ethernets'][iface] = {}
 
     # 4. 合并 Bond 配置
     for bond_name, bond_profile in profile.get('bonds', {}).items():
@@ -656,6 +681,12 @@ def main():
         data = yaml.safe_load(f)
         
     nodes = data.get('nodes', [])
+    global_config = data.get('global_config', {})
+
+    # 将全局配置注入到每个节点 (继承逻辑)
+    for node in nodes:
+        if 'network_unified_naming' not in node and 'network_unified_naming' in global_config:
+            node['network_unified_naming'] = global_config['network_unified_naming']
     
     if args.mac:
         target_node = next((n for n in nodes if n['mac'] == args.mac), None)
