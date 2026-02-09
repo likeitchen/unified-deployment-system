@@ -50,12 +50,14 @@ UDS 遵循**“屏蔽差异，统一标准”**的最佳实践，在软件层面
 
 **效果**：运维人员在编写配置时，**完全不需要关心**当前的 OS 版本是 20.04 还是 24.04，也不用管是几期硬件，统一写简短的 `ens17f0` 即可。
 
+**可控性**：默认启用统一命名（`network_unified_naming: true`）。如需保留硬件原生名称，可在 `nodes.yaml` 中设置 `network_unified_naming: false`（支持单节点或 `global_config` 级别），此时将按 Profile 原始名称生成配置，不注入 `match/set-name` 规则。
+
 | Profile 名称 | 统一逻辑接口 (Standard) | 底层物理接口 (Raw Examples) | 适用场景 |
 | :--- | :--- | :--- | :--- |
 | **idc1-a100** | `ens81f0`, `ens81f1` | `ens81f0np0`, `ens81f1np0` | DC1 A100 |
 | **idc1-4090-g13** | `ens13f0`, `ens49f0` | `ens13f0np0`, `ens49f0np0` | DC1 4090 (默认) |
 | **idc1-4090-g12** | `ens111f0`, `ens121f0` | `ens111f0np0`, `ens121f0np0` | DC1 4090 (旧款) |
-| **idc2-4090** | Bond0: `ens17f0`, `ens20f0`<br>Bond1: `ens17f1`, `ens20f1` | Bond0: `ens17f0np0`...<br>Bond1: `ens17f1np0`... | DC2 4090 |
+| **idc2-4090** | Bond0: `ens17f0`, `ens20f0`<br>Bond1: `ens17f1`, `ens20f1` | `ens17f0`/`ens20f0`（内核高于6.x或者24.04带 `npX` 后缀） | DC2 4090 |
 
 > **总结**：程序自动处理了所有复杂性。您只要符合企业命名规范，剩下的交给 UDS。
 
@@ -73,11 +75,18 @@ UDS 遵循**“屏蔽差异，统一标准”**的最佳实践，在软件层面
 | 字段名 | 说明 | 示例 |
 | :--- | :--- | :--- |
 | `hostname` | **核心字段**，用于触发智能推断逻辑 | `XJ-DC1-A100-001` |
+| `os_version` | 操作系统版本标识 | `ubuntu22044` |
+| `os_type` | 安装类型 (server/minimal) | `server` |
+| `filesystem` | 根分区文件系统 | `xfs` |
+| `root_password` | Root 密码 (明文) | `password123` |
+| `chpasswd_style` | chpasswd 格式 (users/list) | `users` |
 | `variant` | 网络变体 (G12/G13)，留空则使用默认值 | `g12` 或 (空) |
 | `bond1_enabled` | 是否启用 Bond1 (DC2 专用) | `true` / `false` |
 | `bond1_routes` | Bond1 静态路由，支持多条 (逗号分隔) | `10.2.21.128/26 via 10.2.21.62` |
 | `nvidia_version` | 指定 NVIDIA 驱动版本 | `575` |
+| `cuda_version` | CUDA 版本 | `12.9` |
 | `nvlink` | 强制开启/关闭 NVLink (覆盖推断结果) | `true` / `false` |
+| `network_unified_naming` | 统一网卡命名开关 | `true` / `false` |
 
 ### 3. 动态模板引擎
 使用 Jinja2 模板技术，结合**严谨的 YAML 生成策略**（无锚点/无别名），确保生成的 `user-data` 100% 兼容 Cloud-init。
@@ -93,6 +102,7 @@ UDS 通过底层的 **Match & Rename** 机制彻底屏蔽了这一差异：
 - **实现原理**：系统自动为每个物理接口生成 `match: name: <iface>*` 规则，并强制执行 `set-name: <iface>`。
 - **效果**：无论底层识别为 `ens17f0np0` 还是 `ens17f0`，系统内部均统一为短名称。
 - **价值**：用户仅需维护一份标准的 Profile，无需为不同 OS 版本维护多套网络配置。
+- **可选关闭**：当 `network_unified_naming: false` 时，不注入 `match/set-name`，严格使用 Profile 原始名称。
 
 #### 自动化 Boot Order 修复
 针对 **Ubuntu 20.04.6** 等特定版本在 Autoinstall 完成后会错误地修改 BIOS Boot Order（导致无限循环 PXE 启动）的问题，UDS 内置了自动修复机制：
@@ -204,6 +214,7 @@ graph TD
 nodes:
   - mac: "aa:bb:cc:dd:ee:ff"
     hostname: "XJ-DC2-R4090-001"  # 关键：自动推断网络模型和存储布局
+    network_unified_naming: true
     os:
       version: "ubuntu22044"
       filesystem: "xfs"

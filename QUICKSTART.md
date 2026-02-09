@@ -3,10 +3,13 @@
 本指南将帮助你快速使用 Unified Deployment System (UDS) 生成部署所需的 PXE 配置文件。
 
 ## 前置要求
-- Python 3.8+
-- 依赖库：`jinja2`, `pyyaml`
+- Python 3.10+
+- 依赖库：Jinja2、PyYAML、passlib（生成器）；pandas、openpyxl（Excel 工具）
   ```bash
-  pip install jinja2 pyyaml
+  python3 -m venv .venv
+  source .venv/bin/activate
+  python -m pip install -r requirements.txt
+  python -m pip install pandas openpyxl
   ```
 
 ---
@@ -65,6 +68,7 @@ python bin/excel_to_nodes.py -i inventory_template.xlsx -o conf/nodes.yaml
 nodes:
   - mac: "00:11:22:33:44:55"
     hostname: "XJ-DC2-R4090-001"  # 系统自动识别为 IDC2-4090 机型
+    network_unified_naming: true
     os:
       version: "ubuntu22044"      # 只需指定版本，系统自动映射 ISO (无需手动填写 iso_name)
       filesystem: "xfs"           # 推荐：xfs (高性能)
@@ -112,13 +116,13 @@ python bin/uds.py \
 ### 3. 验证生成结果
 检查生成的 `user-data` 文件，确认配置是否符合预期：
 ```bash
-# 查看生成的 user-data (base64 解码后)
+# 查看生成的 user-data（netplan 内容以 base64 写入）
 cat output/res/nodes/00-11-22-33-44-55/user-data
 ```
 **检查点：**
 - **网卡名称**：确认是否已自动填充为 `ens17f0/ens20f0` (针对 IDC2)。
 - **路由规则**：如果开启了 Bond1，确认 user-data 中是否包含你手动配置的 `routes` 片段。
-- **YAML 格式**：确认生成的 Netplan 配置中没有 `&id001` 等锚点符号（应完全展开）。
+- **YAML 格式**：如需验证 Netplan 细节，解码 `FINAL_NETPLAN_YAML_BASE64` 后检查无锚点。
 
 ---
 
@@ -175,6 +179,16 @@ cat output/res/nodes/00-11-22-33-44-55/user-data
       bond0:
         parameters:
           mode: "active-backup"  # 覆盖默认的 802.3ad
+```
+
+### 场景 D：关闭统一命名 (使用原始网卡名)
+当需要完全按硬件原生网卡名称下发配置时，可显式关闭统一命名。
+
+**修改 `conf/nodes.yaml`：**
+```yaml
+  - mac: "..."
+    hostname: "XJ-DC1-R4090-002"
+    network_unified_naming: false
 ```
 
 ---
