@@ -304,9 +304,11 @@ def apply_network_profile(node):
 
     # 收集所有 Bond 使用的接口
     used_interfaces = set()
-    for bond_cfg in net_config.get('bonds', {}).values():
-        used_interfaces.update(bond_cfg.get('interfaces', []))
-    
+    # 遍历 profile 定义的 bond，因为 net_config 中的 bond 键就在根层级
+    for bond_name in profile.get('bonds', {}):
+        if bond_name in net_config:
+             used_interfaces.update(net_config[bond_name].get('interfaces', []))
+
     for iface in profile.get('ethernets', []):
         is_used = iface in used_interfaces
         is_user_defined = iface in net_config['ethernets']
